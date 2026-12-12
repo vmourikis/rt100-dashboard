@@ -1,0 +1,8 @@
+/work/
+*.bin
+*.bmp
+*.elf
+*.exe
+*.o
+*.log
+__pycache__/
