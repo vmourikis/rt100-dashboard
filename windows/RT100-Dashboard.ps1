@@ -101,7 +101,14 @@ if (($PacketPath -or $ClockReportPath) -and !$PreviewOnly) {
 }
 
 function Write-Status($message) {
-    if ($LogPath) { Add-Content -LiteralPath $LogPath -Value ("{0:HH:mm:ss} {1}" -f (Get-Date),$message) -Encoding UTF8 }
+    if ($LogPath) {
+        try {
+            $line = "{0:HH:mm:ss} {1}" -f (Get-Date),$message
+            [IO.File]::AppendAllText($LogPath, $line + [Environment]::NewLine, [Text.Encoding]::UTF8)
+        } catch [IO.IOException] {
+            Write-Warning "Skipped a dashboard log entry because the file was busy."
+        }
+    }
     Write-Output $message
 }
 
@@ -222,6 +229,9 @@ function Send-LiveMetrics($screen, $monitor) {
             if ($started -ge $nextBattery) {
                 $battery = $screen.ReadBatteryPercentage()
                 $screen.ShowPatchedBattery($battery)
+                if ($screen.IsReceiver -and $null -ne $battery) {
+                    Write-Status "Receiver battery poll $battery% submitted to receiver (display unconfirmed)"
+                }
                 $nextBattery = $clock.Elapsed.TotalMilliseconds + 15000
                 # The two kinds of clock reports share one keyboard transmit buffer.
                 $nextSample = $clock.Elapsed.TotalMilliseconds + $interval

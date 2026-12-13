@@ -84,7 +84,8 @@ public sealed class Rt100Screen : IDisposable
 
     byte[] ReceiverStatus(bool waitForReply)
     {
-        for (int attempt = 0; attempt < 6; attempt++)
+        var timer = Stopwatch.StartNew();
+        while (true)
         {
             ReceiverCommand(0xF7, 0);
             Thread.Sleep(30);
@@ -94,11 +95,12 @@ public sealed class Rt100Screen : IDisposable
             bool online = status[1] <= 1 && status[4] == 0 &&
                 (status[7] == 1 || status[7] == 3) && status[8] != 1 && status[9] == 0;
             if (online && status[waitForReply ? 1 : 6] == 1) return status;
-            if (attempt == 5)
+            // A sleeping or busy keyboard can keep its radio link while the
+            // receiver pauses forwarding. Give it time to resume in place.
+            if (timer.ElapsedMilliseconds >= (online && !waitForReply ? 3500 : 600))
                 throw new TimeoutException("Receiver status " + BitConverter.ToString(status, 1, 9));
-            Thread.Sleep(50);
+            Thread.Sleep(80);
         }
-        throw new TimeoutException("The RT100 receiver did not become ready.");
     }
 
     void SendKeyboardReport(byte[] packet)
