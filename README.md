@@ -2,6 +2,16 @@
 
 A Windows telemetry feed and a custom application for the original detachable RT100 mini screen. The panel draws the keyboard battery percentage, CPU usage and package temperature, NVIDIA GPU usage and temperature, and RAM usage. The layout is rendered on the display and the PC sends small numeric updates.
 
+## Dashboard screenshots
+
+| On battery | Charging | Fully charged |
+|:---:|:---:|:---:|
+| ![RT100 dashboard showing 67% battery](docs/screenshots/battery.png) | ![RT100 dashboard showing a yellow lightning bolt and CHARGING](docs/screenshots/charging.png) | ![RT100 dashboard showing 100% battery](docs/screenshots/full.png) |
+
+Captured at 240 × 240 pixels in the V104 firmware emulator with the same sample PC readings in all three states.
+
+## Compatibility
+
 Tested on wired RT100 device ID **1379** with keyboard firmware **V108** and display firmware **V104**. The display accepted the update and verified the transfer. Typing was tested while readings updated. Firmware installation can make the detachable screen unusable. The updater is specific to the tested keyboard and display versions and uses the display-controller update route through the normal USB application.
 
 ## Windows telemetry
