@@ -232,7 +232,9 @@ function Send-LiveMetrics($screen, $monitor) {
                 if ($screen.IsReceiver -and $null -ne $battery) {
                     Write-Status "Receiver battery poll $battery% submitted to receiver (display unconfirmed)"
                 }
-                $nextBattery = $clock.Elapsed.TotalMilliseconds + 15000
+                $retryBattery = $screen.IsReceiver -and $null -eq $battery
+                if ($retryBattery) { Write-Status "Receiver battery unavailable, retrying in 5 seconds" }
+                $nextBattery = $clock.Elapsed.TotalMilliseconds + $(if ($retryBattery) { 5000 } else { 15000 })
                 # The two kinds of clock reports share one keyboard transmit buffer.
                 $nextSample = $clock.Elapsed.TotalMilliseconds + $interval
             } elseif ($cpuLoad -ne 255 -and ($frame -ne $lastFrame -or $started - $lastSend -ge 1000)) {

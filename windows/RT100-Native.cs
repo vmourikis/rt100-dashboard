@@ -163,14 +163,24 @@ public sealed class Rt100Screen : IDisposable
         if (IsReceiver)
         {
             int battery = ReceiverStatus(false)[2];
-            return battery <= 100 ? (int?)battery : null;
+            if (battery != 0) return battery <= 100 ? (int?)battery : null;
+            // After a powered restart the receiver can advertise zero before
+            // the keyboard has sampled the cell. Check the power flag below.
         }
         var request = new byte[64];
         request[0] = 0x83;
         Checksum(request);
-        Send(request);
+        SendKeyboardReport(request);
         Thread.Sleep(100);
+        if (IsReceiver)
+        {
+            try { ReceiverStatus(true); }
+            catch (TimeoutException) { return null; }
+            ReceiverCommand(0xFC, 0);
+            Thread.Sleep(30);
+        }
         byte[] response = Read();
+        if (IsReceiver) Thread.Sleep(100);
         if (response[1] != 0x83) return null;
         // V108 can force status 1 in USB mode even with no battery sample.
         // A zero in this state cannot distinguish an empty cell from missing data.
