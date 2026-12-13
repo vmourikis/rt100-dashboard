@@ -170,20 +170,19 @@ void dashboard_draw(DashboardSurface *surface, const Dashboard *state, uint32_t 
             unsigned total = live ? state->total_gb : 0;
             unsigned used = total ? state->used_tenths : 0;
             if (first_draw || surface->total_gb != total || surface->used_tenths != used) {
-                char text[10] = "--";
+                char text[12] = "--";
                 if (total && total <= 335 && used <= total * 10) {
                     char *p = digits(text, used / 10);
                     *p++ = '.';
                     *p++ = '0' + used % 10;
                     *p++ = '/';
                     p = digits(p, total);
+                    *p++ = 'G'; *p++ = 'B';
                     *p = 0;
                 }
                 unsigned x = margin + 19 * scale;
                 fill(context, x, y, temperature_right - x, 7 * scale, background);
-                draw_text(fill, context, x, y, scale, 0xffff, text);
-                if (first_draw)
-                    draw_text(fill, context, margin, y + 8 * scale, scale - 1, 0xee93, "GB");
+                draw_text(fill, context, x, y, scale - (total >= 100), 0xffff, text);
                 surface->total_gb = total;
                 surface->used_tenths = used;
             }

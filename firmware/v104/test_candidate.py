@@ -103,8 +103,10 @@ def main():
         call(display, symbols["v104_tick"])
         assert all(69 <= x <= x1 < 228 and 182 <= y <= y1 < 203
                    for (x,x1),(y,y1) in panel.windows)
-        for y in range(182, 203):
+        for y in range(182, 196 if month == 12 else 203):
             assert b"\xff" * 3 in panel.pixels[y*720+207:y*720+684]
+        if month == 2:
+            assert any(x1 == 227 for (_, x1), _ in panel.windows)
         panel.windows.clear()
     assert bytes(panel.pixels) == normal
     for flags in (1, 2, 3, 0):

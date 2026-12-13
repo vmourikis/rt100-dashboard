@@ -10,7 +10,7 @@ Turn the original RT100 mini screen into a Windows system monitor. See **CPU and
 
 Captured at 240 Ã— 240 pixels in the V104 firmware emulator using sample readings. The charging example shows the GPU warning at 84°C.
 
-**RAM** shows used and total memory, for example `15.4/32 GB`. Windows reports binary gigabytes (GiB). The dashboard rounds usable capacity to the nearest whole GiB and supports totals from 1 to 335 GiB.
+**RAM** shows used and total memory, for example `15.4/32GB`. Windows reports binary gigabytes (GiB). The dashboard rounds usable capacity to the nearest whole GiB and supports totals from 1 to 335 GiB. Three-digit capacities use smaller type to fit the row.
 
 **Temperature colors** turn red above 80°C for the GPU and above 85°C for the CPU. These are adjustable visual reminders. Check your model's specifications for its actual limits. To customize them, edit the defaults for `$GpuRedAbove` and `$CpuRedAbove` at the top of `windows/RT100-Dashboard.ps1` and restart the feed.
 
@@ -19,8 +19,8 @@ Captured at 240 Ã— 240 pixels in the V104 firmware emulator using sample reading
 | What's on your screen? | Where to start |
 |---|---|
 | Original Epomaker clock or GIF | Follow [steps 1â€“4](#1-check-compatibility). The first installation includes a display firmware update. |
-| This dashboard already shows GB below the RAM label | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
-| Upgrading from RAM percentages or smaller RAM numbers | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
+| This dashboard already shows GB immediately after the total | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
+| Upgrading from RAM percentages or GB under RAM | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
 | Dashboard works, but you want it to start automatically | Go straight to [Start at sign-in](#start-at-sign-in). |
 | Dashes, missing readings, or a frozen screen | See [Troubleshooting](#troubleshooting). |
 
@@ -113,7 +113,7 @@ python v104/build_candidate.py firmwareOledFile.bin candidate.elf patched-displa
 Check that the tests passed and the final hash matches this value exactly.
 
 ```text
-7883B7838F5251481E8F21432BDCD97601B9AA026BC6D7BB5E3021B7E6E56183
+8C917EC6426A102A9738C9580C9E66B968C8EDC2D2FDB0197FFB94DFDA424A8F
 ```
 
 ### D. Transfer the verified display file
