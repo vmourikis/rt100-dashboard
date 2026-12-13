@@ -94,7 +94,19 @@ def main():
                                  for (x0, x1), (y0, y1) in panel.windows)
 
     panel.windows.clear()
+    # Check full-height digits and the widest valid reading (335.0/335).
     normal = bytes(panel.pixels)
+    for month, day, minute, second in ((12, 28, 55, 50), (2, 5, 2, 34)):
+        fields = struct.pack("<HBBBBB", 9601, month, day, 0, minute, second)
+        display.mem_write(UART_BUFFER, relay(keyboard, fields))
+        call(display, 0x01011FFE)
+        call(display, symbols["v104_tick"])
+        assert all(69 <= x <= x1 < 228 and 182 <= y <= y1 < 203
+                   for (x,x1),(y,y1) in panel.windows)
+        for y in range(182, 203):
+            assert b"\xff" * 3 in panel.pixels[y*720+207:y*720+684]
+        panel.windows.clear()
+    assert bytes(panel.pixels) == normal
     for flags in (1, 2, 3, 0):
         display.mem_write(UART_BUFFER, relay(keyboard, clock_fields(24, 58, 76, 67, flags)))
         call(display, 0x01011FFE)

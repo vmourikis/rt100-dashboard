@@ -19,8 +19,8 @@ Captured at 240 × 240 pixels in the V104 firmware emulator using sample reading
 | What's on your screen? | Where to start |
 |---|---|
 | Original Epomaker clock or GIF | Follow [steps 1–4](#1-check-compatibility). The first installation includes a display firmware update. |
-| This dashboard already shows RAM in GB | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
-| Upgrading from any dashboard showing RAM as a percentage | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
+| This dashboard already shows GB below the RAM label | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
+| Upgrading from RAM percentages or smaller RAM numbers | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
 | Dashboard works, but you want it to start automatically | Go straight to [Start at sign-in](#start-at-sign-in). |
 | Dashes, missing readings, or a frozen screen | See [Troubleshooting](#troubleshooting). |
 
@@ -113,7 +113,7 @@ python v104/build_candidate.py firmwareOledFile.bin candidate.elf patched-displa
 Check that the tests passed and the final hash matches this value exactly.
 
 ```text
-E61E5A51C71ADDAA3958FB765E8C7BCC42FF5B8A02338E105D874F1FF5704E95
+7883B7838F5251481E8F21432BDCD97601B9AA026BC6D7BB5E3021B7E6E56183
 ```
 
 ### D. Transfer the verified display file
