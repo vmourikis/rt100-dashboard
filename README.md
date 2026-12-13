@@ -14,7 +14,7 @@ The keyboard can report 100% across a range of sensor readings. If all PC fields
 
 The feed falls back to wired USB with the switch OFF. Wired V108 can retain the previous battery percentage. An ambiguous wired zero appears as `--`. Firmware installation always requires wired mode.
 
-The feed samples GPU and RAM approximately every 500 ms over the receiver and 100 ms over USB using NVML when available. CPU usage spans two sampling intervals of about half a second each, and CPU package temperature uses the last two samples. The display receives changed readings and a periodic refresh.
+The feed samples GPU and RAM approximately every 500 ms over the receiver and 100 ms over USB using NVML when available. CPU usage spans two sampling intervals of about half a second each, and CPU package temperature uses the last two samples. Wireless screen updates are limited to one per second to reduce stalls. A battery update takes one of those slots. If BAT shows dashes after a powered restart, unplug only the charging cable until a percentage appears, then reconnect it.
 
 - Use Windows PowerShell and the NVIDIA driver with `nvidia-smi` on PATH.
 - For CPU package temperature, install [PawnIO](https://pawnio.eu/) and put the files from the Windows [LibreHardwareMonitor release](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) in `work/LibreHardwareMonitor`. The process needs administrator access to the sensor. An unavailable CPU sensor appears as dashes.

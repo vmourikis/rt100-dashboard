@@ -187,6 +187,7 @@ function Send-LiveMetrics($screen, $monitor) {
         $nextCpu = 500.0
         $lastFrame = -1L
         $lastSend = -1000.0
+        $nextRadioSend = 0.0
         $reportStart = 0.0
         $samples = $reports = 0
 
@@ -233,7 +234,9 @@ function Send-LiveMetrics($screen, $monitor) {
             # waiting for the periodic check or trusting a cached reading.
             $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
                 $screen.ReceiverBattery -ne $lastReceiverBattery
-            if ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
+            if ($screen.IsReceiver -and $started -lt $nextRadioSend) {
+                # Keep sampling sensors between radio transmissions.
+            } elseif ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
                 $direct = $screen.ReadBatteryPercentage()
                 $power = $screen.BatteryPowerFlag
                 # ShowPatchedBattery polls the receiver again before sending.
@@ -247,6 +250,7 @@ function Send-LiveMetrics($screen, $monitor) {
                     $source = 'receiver'
                 }
                 $screen.ShowPatchedBattery($battery)
+                $nextRadioSend = $started + 1000
                 $earliestBattery = $clock.Elapsed.TotalMilliseconds + 2000
                 if ($screen.IsReceiver -and $null -ne $battery) {
                     Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | source=$source | submitted=$battery% (display unconfirmed)"
@@ -258,6 +262,7 @@ function Send-LiveMetrics($screen, $monitor) {
                 $nextSample = $clock.Elapsed.TotalMilliseconds + $interval
             } elseif ($cpuLoad -ne 255 -and ($frame -ne $lastFrame -or $started - $lastSend -ge 1000)) {
                 $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
+                $nextRadioSend = $started + 1000
                 $lastFrame = $frame
                 $lastSend = $started
                 $reports++
