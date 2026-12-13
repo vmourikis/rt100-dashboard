@@ -26,6 +26,8 @@ public sealed class Rt100Screen : IDisposable
     public ushort Usage { get; private set; }
     public ushort FeatureLength { get; private set; }
     public bool IsReceiver { get; private set; }
+    public int? ReceiverBattery { get; private set; }
+    public int? BatteryPowerFlag { get; private set; }
 
     public Rt100Screen(string path)
     {
@@ -94,7 +96,11 @@ public sealed class Rt100Screen : IDisposable
             // This receiver can leave the prior command checksum at offset 8.
             bool online = status[1] <= 1 && status[4] == 0 &&
                 (status[7] == 1 || status[7] == 3) && status[8] != 1 && status[9] == 0;
-            if (online && status[waitForReply ? 1 : 6] == 1) return status;
+            if (online && status[waitForReply ? 1 : 6] == 1)
+            {
+                ReceiverBattery = status[2] <= 100 ? (int?)status[2] : null;
+                return status;
+            }
             // A sleeping or busy keyboard can keep its radio link while the
             // receiver pauses forwarding. Give it time to resume in place.
             if (timer.ElapsedMilliseconds >= (online && !waitForReply ? 3500 : 600))
@@ -160,6 +166,7 @@ public sealed class Rt100Screen : IDisposable
 
     public int? ReadBatteryPercentage()
     {
+        BatteryPowerFlag = null;
         // Ask the keyboard itself, including on radio. The receiver can
         // retain an old percentage while the keyboard is asleep.
         var request = new byte[64];
@@ -177,6 +184,7 @@ public sealed class Rt100Screen : IDisposable
         byte[] response = Read();
         if (IsReceiver) Thread.Sleep(100);
         if (response[1] != 0x83) return null;
+        BatteryPowerFlag = response[3];
         // V108 can force status 1 in USB mode even with no battery sample.
         // A zero in this state cannot distinguish an empty cell from missing data.
         if (response[3] == 1 && response[2] == 0) return null;

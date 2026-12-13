@@ -181,6 +181,8 @@ function Send-LiveMetrics($screen, $monitor) {
         $cpuTemp = $null
         $gpu = $null
         $battery = $null
+        $lastReceiverBattery = $null
+        $earliestBattery = 0.0
         $nextBattery = $nextGpu = $nextLog = 0.0
         $nextCpu = 500.0
         $lastFrame = -1L
@@ -226,11 +228,18 @@ function Send-LiveMetrics($screen, $monitor) {
                 ([long]$gpuTemp -shl 24) + ([long]$ramLoad -shl 32)
             $samples++
 
-            if ($started -ge $nextBattery) {
+            # Every screen update already reads the receiver's status. Use a
+            # change as a hint to verify the new value directly, without
+            # waiting for the periodic check or trusting a cached reading.
+            $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
+                $screen.ReceiverBattery -ne $lastReceiverBattery
+            if ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
                 $battery = $screen.ReadBatteryPercentage()
                 $screen.ShowPatchedBattery($battery)
+                $lastReceiverBattery = $screen.ReceiverBattery
+                $earliestBattery = $clock.Elapsed.TotalMilliseconds + 2000
                 if ($screen.IsReceiver -and $null -ne $battery) {
-                    Write-Status "Receiver battery poll $battery% submitted to receiver (display unconfirmed)"
+                    Write-Status "Receiver battery poll $battery% | receiver=$lastReceiverBattery | power=$($screen.BatteryPowerFlag) | submitted (display unconfirmed)"
                 }
                 $retryBattery = $screen.IsReceiver -and $null -eq $battery
                 if ($retryBattery) { Write-Status "Receiver battery unavailable, retrying in 5 seconds" }
