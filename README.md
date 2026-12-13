@@ -1,6 +1,6 @@
 # Epomaker RT100 live dashboard
 
-A Windows telemetry feed and a custom application for the original detachable RT100 mini screen. The panel draws the keyboard battery percentage, CPU usage and package temperature, NVIDIA GPU usage and temperature, and RAM usage. The layout is rendered on the display and the PC sends small numeric updates.
+Turn the original RT100 mini screen into a Windows system monitor. See **CPU and NVIDIA GPU usage and temperatures**, **RAM usage**, and **keyboard battery status** at a glance. The screen draws the dashboard locally, so Windows only sends small updates.
 
 ## Dashboard screenshots
 
@@ -10,40 +10,85 @@ A Windows telemetry feed and a custom application for the original detachable RT
 
 Captured at 240 × 240 pixels in the V104 firmware emulator with the same sample PC readings in all three states.
 
-## Compatibility
+## Start here
 
-Tested on wired RT100 device ID **1379** with keyboard firmware **V108** and display firmware **V104**. The display accepted the update and verified the transfer. Typing was tested while readings updated. Firmware installation can make the detachable screen unusable. The updater is specific to the tested keyboard and display versions and uses the display-controller update route through the normal USB application.
-
-## Windows telemetry
-
-Plug in the paired 2.4 GHz receiver and set the keyboard switch to ON in 2.4 GHz mode. The USB charging cable is optional. The feed checks the receiver link and keyboard ID before sending metrics. The tested receiver has USB ID `3151:4011`.
-
-The feed checks the keyboard's power state about every 10 seconds and when the receiver percentage changes. The charging indicator requires the matching display and Windows updates in this revision.
-
-| Keyboard status | Battery row |
+| What's on your screen? | Where to start |
 |---|---|
-| On battery (0) | Percentage reported directly by the keyboard |
-| External power (1) | BAT ⚡ CHARGING |
-| Full (2) | BAT 100% |
-| Unknown | BAT -- with a retry after three seconds |
+| Original Epomaker clock or GIF | Follow [steps 1–4](#1-check-compatibility). The first installation includes a display firmware update. |
+| This dashboard already works, including the charging label | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
+| Dashboard works, but you want it to start automatically | Go straight to [Start at sign-in](#start-at-sign-in). |
+| Dashes, missing readings, or a frozen screen | See [Troubleshooting](#troubleshooting). |
 
-The keyboard can report 100% across a range of sensor readings. If all PC fields show dashes while BAT stays visible, the screen has stopped receiving fresh metrics. BAT can retain its previous value.
+## 1. Check compatibility
 
-On the paired receiver, the Windows feed reads the V104 panel revision about every three seconds between regular updates. This read uses a separate path that releases a stuck pending clock report in the V108 emulator. The log shows successful V104 replies and total attempts for each session. A reply confirms the panel link, but Windows cannot see the pixels. No firmware update is needed to add these checks to an existing V104 dashboard.
+This project was tested with **RT100 device ID 1379**, **V108 keyboard firmware**, and the **V104 detachable screen**. The model name alone is insufficient to identify this combination.
 
-The feed falls back to wired USB with the switch OFF. Wired V108 forces the external power flag and can retain the previous battery percentage, so CHARGING may stay visible even when the battery is full. The full indication has been tested in emulation. Firmware installation always requires wired mode.
+> [!WARNING]
+> The first install replaces the software on the detachable display. A failed transfer can leave the display unusable. The updater targets the display and preserves its bootloader. It does not update the main keyboard firmware. Stop if your hardware or firmware versions differ.
 
-The feed samples GPU and RAM approximately every 500 ms over the receiver and 100 ms over USB using NVML when available. CPU usage spans two sampling intervals of about half a second each, and CPU package temperature uses the last two samples. Wireless screen updates are limited to one per second to reduce stalls. A battery update takes one of those slots. If BAT shows dashes after a powered restart, unplug only the charging cable until a percentage appears, then reconnect it.
+- Use a Windows PC with **Windows PowerShell**, administrator access, and a USB data cable.
+- An NVIDIA GPU and driver provide the GPU readings. CPU temperature needs additional sensor software.
+- For wireless use, pair the 2.4 GHz receiver first. The tested receiver has USB ID `3151:4011`. Installation requires wired USB.
 
-- Use Windows PowerShell and the NVIDIA driver with `nvidia-smi` on PATH.
-- For CPU package temperature, install [PawnIO](https://pawnio.eu/) and put the files from the Windows [LibreHardwareMonitor release](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) in `work/LibreHardwareMonitor`. The process needs administrator access to the sensor. An unavailable CPU sensor appears as dashes.
-- Once the display firmware is installed, double-click `windows/Start RT100 Dashboard.cmd` to start the live feed. Use `windows/Stop RT100 Dashboard.cmd` to stop it.
-- To start at sign-in, run `windows/Install RT100 Startup.ps1` from administrator Windows PowerShell. It registers **RT100 Dashboard** for the current Windows user. Use Task Scheduler to disable the trigger.
+## 2. Set up Windows
 
-## Reproduce the display firmware
+1. On GitHub, choose **Code → Download ZIP**. Extract the archive and move the project to a permanent folder. Keep `windows` and `firmware` together. If you already use Git, you can clone the repository instead.
+2. Open **Windows PowerShell** as administrator. Change to the folder containing this README. The examples below assume you named it `RT100` under Documents. Adjust the path if needed.
 
-1. Extract the stock display and keyboard binaries from [RongYuan's 1379 V108/V104 package](https://api2.rongyuan.tech:3816/download/fw_upgrade_file/1379_v108_oledv104). The Python scripts verify the stock hashes. Use Zig 0.15.2 and Python with Unicorn 2.1.4.
-2. From the `firmware` directory, build and test with the commands below. Replace `DISPLAY.bin` and `KEYBOARD.bin` with the extracted file paths.
+```powershell
+Set-Location "$HOME\Documents\RT100"
+Get-ChildItem -Name
+```
+
+3. Check that the NVIDIA driver is available by running `nvidia-smi`. You should see your GPU listed.
+4. **For CPU temperature**, install the signed [PawnIO driver](https://pawnio.eu/) and extract the [LibreHardwareMonitor Windows release](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) into `work\LibreHardwareMonitor`. Keep the library and its dependencies together. The check below should print `True`. If you skip this step, CPU temperature may show `--`.
+
+```powershell
+Test-Path .\work\LibreHardwareMonitor\LibreHardwareMonitorLib.dll
+```
+
+**Already using the current display firmware?** Skip to [step 4](#4-start-the-dashboard).
+
+## 3. Install the display firmware
+
+The repository contains source code. Build the display file locally before running the updater. The build and tests below do not access the keyboard.
+
+### A. Check the keyboard
+
+Attach the mini screen, connect the keyboard to the PC by USB, and set the switch to **OFF** for wired mode. Close the Epomaker utility. If the dashboard is running, double-click `windows\Stop RT100 Dashboard.cmd` and wait a few seconds.
+
+Run this identification check from the project folder. Without `-Apply`, the script only reads device information.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\windows\RT100-ApplyV104.ps1
+```
+
+Look for **`8F-63-05-00-00`** at the start of the identity report and **`80-08-01`** at the start of the revision report. The updater also checks the attached panel for **`AD-04-01`** before transferring any firmware.
+
+### B. Get the build tools and vendor files
+
+1. Install [Zig 0.15.2](https://ziglang.org/download/) and [Python 3](https://www.python.org/downloads/windows/). Make sure both commands work in PowerShell. If you open a new window, return to the project folder.
+2. Download [RongYuan's RT100 1379 V108/V104 package](https://api2.rongyuan.tech:3816/download/fw_upgrade_file/1379_v108_oledv104). Save it as `vendor.zip` beside this README. It is a ZIP archive even if downloaded with a different extension.
+3. Run these commands to install the emulator and extract the two stock files.
+
+```powershell
+zig version
+python --version
+python -m pip install unicorn==2.1.4
+Expand-Archive -LiteralPath .\vendor.zip -DestinationPath .\firmware
+Set-Location .\firmware
+Get-Item firmwareFile.bin, firmwareOledFile.bin
+```
+
+| File | Purpose |
+|---|---|
+| `firmwareFile.bin` | Stock V108 keyboard software for the emulator only |
+| `firmwareOledFile.bin` | Stock V104 display software used to build the dashboard |
+| `patched-display.bin` | Output created in the next step. This is the only file to install. |
+
+### C. Build and verify
+
+Stay in the `firmware` folder. Run the commands in order and **stop if any command fails**. The first two commands create a desktop preview. The remaining commands build and test the display software.
 
 ```powershell
 zig cc -std=c11 -Wall -Wextra -Werror dashboard.c simulator.c -o simulator.exe
@@ -51,15 +96,102 @@ zig cc -std=c11 -Wall -Wextra -Werror dashboard.c simulator.c -o simulator.exe
 zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -ffreestanding -Os -c dashboard.c -o dashboard.o
 zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -ffreestanding -Os -c v104/adapter.c -o adapter.o
 zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -ffreestanding -Os -c v104/patch_runtime.c -o runtime.o
-zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -c v104/division.S -o division.o
-zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -c v104/clock_hook.S -o clock_hook.o
+zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -ffreestanding -Os -c v104/division.S -o division.o
+zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -ffreestanding -Os -c v104/clock_hook.S -o clock_hook.o
 zig ld.lld -T v104/patch.ld --no-undefined dashboard.o adapter.o runtime.o division.o clock_hook.o -o candidate.elf
-python v104/test_candidate.py DISPLAY.bin KEYBOARD.bin candidate.elf preview.bmp
-python v104/test_radio_recovery.py KEYBOARD.bin DISPLAY.bin
-python v104/build_candidate.py DISPLAY.bin candidate.elf patched-display.bin
+python v104/test_candidate.py firmwareOledFile.bin firmwareFile.bin candidate.elf preview.bmp
+python v104/test_radio_recovery.py firmwareFile.bin firmwareOledFile.bin
+python v104/build_candidate.py firmwareOledFile.bin candidate.elf patched-display.bin
+(Get-FileHash .\patched-display.bin -Algorithm SHA256).Hash
 ```
 
-3. Close the Epomaker utility and stop the live feed. In Windows PowerShell, run `windows/RT100-ApplyV104.ps1` from the repository root to check the device ID and keyboard revision. Confirm the attached display is V104 in the vendor software before installing. Close that software again before transferring.
-4. With the verified device attached, run `windows/RT100-ApplyV104.ps1 -Apply -ImagePath firmware/patched-display.bin` from the repository root. The updater checks the candidate's exact SHA-256 and the connected keyboard ID and V108 revision.
+Check that the tests passed and the final hash matches this value exactly.
 
-The firmware generator preserves the stock display bootloader. The project requires the vendor files as local build inputs. The host framing is based on the [Sharkfin ROYUAN protocol notes](https://github.com/dniminenn/sharkfin/blob/master/docs/PROTOCOL.md).
+```text
+AFF2639531B15E6505057DF72F8D67DAF8653E0FAC01C88FD1646CE5CF692BCE
+```
+
+### D. Transfer the verified display file
+
+> [!IMPORTANT]
+> Keep the keyboard in **wired mode (OFF)**. Leave the USB cable and screen connected, keep the PC awake, and keep the Epomaker utility closed until verification finishes.
+
+The first command returns to the project folder. The second starts the display update.
+
+```powershell
+Set-Location ..
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\windows\RT100-ApplyV104.ps1 -Apply -ImagePath .\firmware\patched-display.bin
+```
+
+Wait for both messages before continuing.
+
+```text
+The detachable display acknowledged checksum and readback.
+The keyboard still responds on its normal USB interface.
+```
+
+If verification fails, keep the device connected and save the error message. Do not start the dashboard or bypass the updater's checks.
+
+## 4. Start the dashboard
+
+1. Choose your connection mode below.
+2. Double-click **`windows\Start RT100 Dashboard.cmd`** and approve the Windows administrator prompt. The feed runs in the background.
+3. Check that the CPU, GPU, and RAM rows appear and the numbers change. To stop the feed, double-click **`windows\Stop RT100 Dashboard.cmd`**.
+
+| Connection | Keyboard switch | What to connect |
+|---|---|---|
+| 2.4 GHz | **ON**, select 2.4 GHz | Paired USB receiver. Leave the charging cable connected if desired. |
+| Wired USB | **OFF** | USB data cable connected to the PC |
+
+### Start at sign-in
+
+From the project folder, run this once in **administrator Windows PowerShell**.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\windows\Install RT100 Startup.ps1"
+```
+
+The **RT100 Dashboard** task starts the feed when your account signs in and retries after a disconnect. The manual launcher in step 4 covers the current session. If you move the project, run the installer again from its new location.
+
+To turn off automatic startup, open **Task Scheduler → Task Scheduler Library → RT100 Dashboard → Disable**. Use the stop command above to end the current session. Stopping the Windows feed leaves the custom display firmware installed.
+
+## Battery and charging
+
+| Display | Meaning |
+|---|---|
+| **BAT 67%** | On battery power, the keyboard supplies its own estimate. |
+| **BAT ⚡ CHARGING** | External power is detected. The percentage can be stale during charging, so the dashboard hides it. |
+| **BAT 100%** | On external power, the keyboard explicitly reported full. On battery power, its estimate is 100%. |
+| **BAT --** | No valid reading. The feed retries after three seconds. |
+
+Wired V108 can keep reporting external power even when full. In that case **CHARGING** stays visible. The full-charge transition has been tested in the emulator. Windows checks power about every ten seconds and when the receiver's percentage changes.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Original clock or GIF still visible | The Windows feed needs the matching [display firmware](#3-install-the-display-firmware). |
+| No display interface found | For installation, check the USB data cable and switch **OFF**. For wireless use, check pairing and switch **ON**. Close the Epomaker utility. |
+| CPU temperature shows dashes | Check PawnIO, the library path in [step 2](#2-set-up-windows), and administrator access. |
+| GPU readings are missing | Run `nvidia-smi` and check that the NVIDIA driver recognises the GPU. |
+| All PC readings show dashes but BAT is visible | BAT can retain its last value. Check the log below. If you started manually, stop and start the feed again. |
+| Dashboard already running | Use a single feed. Check Task Scheduler before starting another copy. |
+| PowerShell blocks a downloaded script | Check that the download came from the repository you trust. After reviewing the script, open its **Properties** in File Explorer and choose **Unblock** if available. |
+| Firmware hash or device version differs | Stop. Check the vendor package, tool versions, and model before continuing. |
+
+From the project folder, read the latest dashboard messages with this command.
+
+```powershell
+Get-Content .\work\rt100-patched-live.log -Tail 12
+```
+
+<details>
+<summary>How wireless recovery and refresh timing work</summary>
+
+The wireless feed reads the V104 panel revision about every three seconds between updates. This separate request releases a blocked clock report in the V108 emulator. The log shows successful replies and total attempts for each session. A reply confirms the panel link, but Windows cannot see the pixels.
+
+The feed samples GPU and RAM approximately every 500 ms over wireless and 100 ms over USB when NVML is available. CPU usage spans two half-second intervals. CPU temperature averages the last two samples. Wireless screen updates are limited to one per second, including battery updates.
+
+The firmware generator preserves the stock display bootloader. The host framing is based on the [Sharkfin ROYUAN protocol notes](https://github.com/dniminenn/sharkfin/blob/master/docs/PROTOCOL.md).
+
+</details>
