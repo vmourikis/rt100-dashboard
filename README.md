@@ -172,10 +172,10 @@ The leaf travels with the sensor readings. The screen skips drawing unchanged ce
 |---|---|
 | **BAT 67%** | On battery power, the keyboard supplies its own estimate. |
 | **BAT ⚡ CHARGING** | External power is detected. The percentage can be stale during charging, so the dashboard hides it. |
-| **BAT 100%** | On external power, the keyboard explicitly reported full. On battery power, its estimate is 100%. |
+| **BAT 100%** | The keyboard reports full or directly reports 100%, even on external power. |
 | **BAT --** | No valid reading. The feed retries after three seconds. |
 
-Wired V108 can keep reporting external power even when full. In that case **CHARGING** stays visible. The full-charge transition has been tested in the emulator. Windows checks power every five seconds during use, every ten seconds while idle, and when the receiver's percentage changes.
+Wired V108 can keep reporting external power even when full. A cached receiver percentage alone cannot trigger the full indicator. Windows checks power every five seconds during use, every ten seconds while idle, and when the receiver's percentage changes.
 
 ## Troubleshooting
 

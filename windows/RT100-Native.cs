@@ -218,9 +218,9 @@ public sealed class Rt100Screen : IDisposable
     {
         if (percentage < 0 || percentage > 100)
             throw new ArgumentOutOfRangeException("percentage");
-        // V108 can retain the previous percentage while external power is
-        // connected. Only the explicit full flag overrides charging.
-        int state = power == 1 ? 102 : power == 2 ? 100 :
+        // V108 can keep reporting external power even at 100%.
+        // Trust the direct keyboard sample, never the receiver cache alone.
+        int state = (power == 2 || percentage == 100) ? 100 : power == 1 ? 102 :
             power == 0 ? (percentage ?? 101) : 101;
         int year = 9500 + state;
         var report = new byte[64];
