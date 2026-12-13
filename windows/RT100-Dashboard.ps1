@@ -171,7 +171,7 @@ function Send-LiveMetrics($screen, $monitor) {
     try {
         $gpuSource = if ($nvidia) { 'NVML' } else { 'nvidia-smi' }
         $transport = if ($screen.IsReceiver) { '2.4 GHz receiver' } else { 'wired USB' }
-        $interval = if ($screen.IsReceiver) { 150 } else { 100 }
+        $interval = if ($screen.IsReceiver) { 500 } else { 100 }
         Write-Status "Live metrics started with $gpuSource over $transport. CPU updates use a one-second average."
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previousCpu = [Rt100System]::CpuTimes()

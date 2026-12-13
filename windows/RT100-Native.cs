@@ -160,13 +160,8 @@ public sealed class Rt100Screen : IDisposable
 
     public int? ReadBatteryPercentage()
     {
-        if (IsReceiver)
-        {
-            int battery = ReceiverStatus(false)[2];
-            if (battery != 0) return battery <= 100 ? (int?)battery : null;
-            // After a powered restart the receiver can advertise zero before
-            // the keyboard has sampled the cell. Check the power flag below.
-        }
+        // Ask the keyboard itself, including on radio. The receiver can
+        // retain an old percentage while the keyboard is asleep.
         var request = new byte[64];
         request[0] = 0x83;
         Checksum(request);
