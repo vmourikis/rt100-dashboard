@@ -277,6 +277,26 @@ public sealed class Rt100Screen : IDisposable
 
 public static class Rt100System
 {
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInputInfo
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+    // Windows exposes the session's last input timestamp without giving us
+    // any keys or pointer data. Unsigned subtraction handles tick wrap.
+    public static bool IsIdle()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf(typeof(LastInputInfo)) };
+        if (!GetLastInputInfo(ref info)) return false;
+        uint age = unchecked((uint)Environment.TickCount - info.Time);
+        return age >= 120000u && age < 0x80000000u;
+    }
+
     public static byte[] EncodeDisplayClockReport(byte[] telemetry)
     {
         if (telemetry.Length != 9 || telemetry[0] != 'R' ||

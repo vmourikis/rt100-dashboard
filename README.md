@@ -155,6 +155,12 @@ The **RT100 Dashboard** task starts the feed when your account signs in and retr
 
 To turn off automatic startup, open **Task Scheduler → Task Scheduler Library → RT100 Dashboard → Disable**. Use the stop command above to end the current session. Stopping the Windows feed leaves the custom display firmware installed.
 
+## Automatic power saving
+
+The dashboard refreshes once per second. After two minutes without keyboard or mouse activity in your Windows session, it samples the sensors every five seconds. Input automatically restores one-second updates. The app reads only the last input time.
+
+The screen expires stale metrics after five seconds, so the feed repeats the previous values halfway through each idle interval. The screen skips drawing unchanged cells. Wireless recovery and battery checks continue in both modes. Actual power savings depend on the hardware.
+
 ## Battery and charging
 
 | Display | Meaning |
@@ -190,7 +196,7 @@ Get-Content .\work\rt100-patched-live.log -Tail 12
 
 The wireless feed reads the V104 panel revision about every three seconds between updates. This separate request releases a blocked clock report in the V108 emulator. The log shows successful replies and total attempts for each session. A reply confirms the panel link, but Windows cannot see the pixels.
 
-The feed samples GPU and RAM approximately every 500 ms over wireless and 100 ms over USB when NVML is available. CPU usage spans two half-second intervals. CPU temperature averages the last two samples. Wireless screen updates are limited to one per second, including battery updates.
+CPU usage covers the interval between samples. Active CPU temperature averages the last two readings. The log shows mode changes and sample intervals.
 
 The firmware generator preserves the stock display bootloader. The host framing is based on the [Sharkfin ROYUAN protocol notes](https://github.com/dniminenn/sharkfin/blob/master/docs/PROTOCOL.md).
 

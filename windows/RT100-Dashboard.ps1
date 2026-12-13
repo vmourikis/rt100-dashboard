@@ -171,75 +171,84 @@ function Send-LiveMetrics($screen, $monitor) {
     try {
         $gpuSource = if ($nvidia) { 'NVML' } else { 'nvidia-smi' }
         $transport = if ($screen.IsReceiver) { '2.4 GHz receiver' } else { 'wired USB' }
-        $interval = if ($screen.IsReceiver) { 500 } else { 100 }
-        Write-Status "Live metrics started with $gpuSource over $transport. CPU updates use a one-second average."
+        Write-Status "Live metrics started with $gpuSource over $transport. Active 1s, idle 5s after 120s."
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previousCpu = [Rt100System]::CpuTimes()
-        $windowStart = $previousCpu
-        $previousTemp = Read-CpuTemperature $monitor
-        $cpuLoad = 255
-        $cpuTemp = $null
-        $gpu = $null
+        $previousTemp = $null
         $batteryLabel = '--'
         $lastReceiverBattery = $null
-        $earliestBattery = 0.0
-        $nextBattery = $nextGpu = $nextLog = 0.0
-        $nextCpu = 500.0
-        $lastFrame = -1L
-        $lastSend = -1000.0
-        $nextRadioSend = 0.0
-        $nextLinkCheck = 0.0
+        $nextBattery = $earliestBattery = $nextLinkCheck = $canSend = 0.0
+        $nextMetrics = 500.0
+        $nextRepeat = [double]::PositiveInfinity
         $panelReplies = $panelChecks = 0
-        $reportStart = 0.0
-        $samples = $reports = 0
+        $idle = $null
+        $mode = 'active'
+        $lastFresh = $lastReport = -1.0
 
         while (!$StopFile -or !(Test-Path -LiteralPath $StopFile)) {
-            $started = $clock.Elapsed.TotalMilliseconds
-            $nextSample = $started + $interval
-            if ($started -ge $nextCpu) {
-                $cpu = [Rt100System]::CpuTimes()
-                $elapsed = $cpu[1] - $windowStart[1]
-                if ($elapsed -gt 0) {
-                    $load = 100 * (1 - (($cpu[0] - $windowStart[0]) / $elapsed))
-                    $cpuLoad = [int][Math]::Round([Math]::Min(100, [Math]::Max(0, $load)))
+            $now = $clock.Elapsed.TotalMilliseconds
+            $inactive = [Rt100System]::IsIdle()
+            if ($idle -ne $inactive) {
+                if ($null -ne $idle) {
+                    # Refresh immediately on wake, even if the idle deadline is far away.
+                    $nextMetrics = $now
+                    $nextRepeat = [double]::PositiveInfinity
+                    $nextLinkCheck = $now
+                    $previousTemp = $null
+                    $lastReport = -1.0
                 }
-                $windowStart = $previousCpu
-                $previousCpu = $cpu
-                $currentTemp = Read-CpuTemperature $monitor
-                $cpuTemp = $currentTemp
-                if ($null -ne $previousTemp -and $null -ne $currentTemp) {
-                    $cpuTemp = [int][Math]::Round(($previousTemp + $currentTemp) / 2.0)
-                }
-                $previousTemp = $currentTemp
-                $nextCpu = $started + 500
+                $idle = $inactive
+                $mode = if ($idle) { 'idle' } else { 'active' }
+                $period = if ($idle) { 5000 } else { 1000 }
+                Write-Status "Mode=$mode | fresh metrics every $period ms"
             }
-            if ($started -ge $nextGpu) {
-                if ($nvidia) {
-                    $gpu = $nvidia.Read()
-                    $nextGpu = $started + 100
-                } else {
-                    $gpu = Read-NvidiaCli
-                    $nextGpu = $started + 1000
-                }
-            }
-            $ram = [Rt100System]::MemoryGiB()
-            $ramLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
-            $cpuByte = if ($null -ne $cpuTemp -and $cpuTemp -ge -40 -and $cpuTemp -le 125) { $cpuTemp -band 255 } else { 128 }
-            $gpuLoad = if ($gpu) { $gpu[0] } else { 255 }
-            $gpuTemp = if ($gpu) { $gpu[1] } else { 128 }
-            $frame = $cpuLoad + ($cpuByte -shl 8) + ($gpuLoad -shl 16) +
-                ([long]$gpuTemp -shl 24) + ([long]$ramLoad -shl 32)
-            $samples++
 
-            # Every screen update already reads the receiver's status. Use a
-            # change as a hint to verify the new value directly, without
-            # waiting for the periodic check or trusting a cached reading.
+            # A single sender owns the shared keyboard clock buffer. Never
+            # catch up missed periods with a burst after sleep or radio delays.
+            $nextFrame = [Math]::Min($nextMetrics, $nextRepeat)
+            $room = $nextFrame - $now
             $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
                 $screen.ReceiverBattery -ne $lastReceiverBattery
-            if ($screen.IsReceiver -and $started -lt $nextRadioSend) {
-                # Check the panel in an unused half-second slot. Leave
-                # room on either side for radio and UART replies.
-                if ($started -ge $nextLinkCheck -and $nextRadioSend - $started -ge 300) {
+            if ($now -ge $canSend) {
+                if ($now -ge $nextMetrics) {
+                    $cpu = [Rt100System]::CpuTimes()
+                    $elapsed = $cpu[1] - $previousCpu[1]
+                    if ($elapsed -le 0) { Start-Sleep -Milliseconds 50; continue }
+                    $load = 100 * (1 - (($cpu[0] - $previousCpu[0]) / $elapsed))
+                    $cpuLoad = [int][Math]::Round([Math]::Min(100, [Math]::Max(0, $load)))
+                    $previousCpu = $cpu
+                    $currentTemp = Read-CpuTemperature $monitor
+                    $cpuTemp = $currentTemp
+                    if (!$idle -and $null -ne $previousTemp -and $null -ne $currentTemp) {
+                        $cpuTemp = [int][Math]::Round(($previousTemp + $currentTemp) / 2.0)
+                    }
+                    $previousTemp = $currentTemp
+                    $cpuByte = if ($null -ne $cpuTemp -and $cpuTemp -ge -40 -and $cpuTemp -le 125) { $cpuTemp -band 255 } else { 128 }
+                    $gpu = if ($nvidia) { $nvidia.Read() } else { Read-NvidiaCli }
+                    $gpuLoad = if ($gpu) { $gpu[0] } else { 255 }
+                    $gpuTemp = if ($gpu) { $gpu[1] } else { 128 }
+                    $ram = [Rt100System]::MemoryGiB()
+                    $ramLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
+                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
+                    $sent = $clock.Elapsed.TotalMilliseconds
+                    $canSend = $sent + 200
+                    $nextMetrics = $now + $period
+                    $nextRepeat = if ($idle) { $now + 2500 } else { [double]::PositiveInfinity }
+                    $gap = if ($lastFresh -ge 0) { [int]($now - $lastFresh) } else { 0 }
+                    $lastFresh = $now
+                    if ($idle -or $lastReport -lt 0 -or $now - $lastReport -ge 2800) {
+                        $cpuTempLabel = if ($cpuByte -eq 128) { '--' } else { "$cpuTemp$([char]0x00B0)C" }
+                        $gpuLabel = if ($gpu) { "$gpuLoad% $gpuTemp$([char]0x00B0)C" } else { '--' }
+                        Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $ramLoad% | $mode | sample gap $gap ms"
+                        $lastReport = $now
+                    }
+                } elseif ($now -ge $nextRepeat) {
+                    # Installed V104 expires metrics at 5000 ticks. Reuse the
+                    # exact last values once so no cells are redrawn when idle.
+                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
+                    $nextRepeat = [double]::PositiveInfinity
+                    $canSend = $clock.Elapsed.TotalMilliseconds + 200
+                } elseif ($screen.IsReceiver -and $now -ge $nextLinkCheck -and $room -ge 450 -and $lastFresh -ge 0) {
                     $panelChecks++
                     if ($screen.CheckPanelLink()) {
                         $panelReplies++
@@ -247,40 +256,23 @@ function Send-LiveMetrics($screen, $monitor) {
                     } else {
                         Write-Status 'No valid V104 reply. Retrying at the next link check.'
                     }
-                    $nextLinkCheck = $started + 3000
-                    $nextSample = [Math]::Max($nextSample, $clock.Elapsed.TotalMilliseconds + 200)
+                    $nextLinkCheck = $now + 3000
+                    $canSend = $clock.Elapsed.TotalMilliseconds + 200
+                } elseif (($room -ge 350 -or $now -ge $nextBattery + 1500) -and ($now -ge $nextBattery -or ($changed -and $now -ge $earliestBattery))) {
+                    $direct = $screen.ReadBatteryPercentage()
+                    $power = $screen.BatteryPowerFlag
+                    $lastReceiverBattery = $screen.ReceiverBattery
+                    $batteryLabel = $screen.ShowBatteryState($direct, $power)
+                    $canSend = $clock.Elapsed.TotalMilliseconds + 200
+                    $earliestBattery = $now + 2000
+                    $nextBattery = $now + $(if ($batteryLabel -eq '--') { 3000 } else { 10000 })
+                    Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | submitted=$batteryLabel (display unconfirmed) | V104 replies=$panelReplies/$panelChecks"
                 }
-            } elseif ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
-                $direct = $screen.ReadBatteryPercentage()
-                $power = $screen.BatteryPowerFlag
-                # ShowBatteryState polls the receiver again before sending.
-                # Keep the sample that was paired with the keyboard reply.
-                $lastReceiverBattery = $screen.ReceiverBattery
-                $batteryLabel = $screen.ShowBatteryState($direct, $power)
-                $nextRadioSend = $started + 1000
-                $earliestBattery = $clock.Elapsed.TotalMilliseconds + 2000
-                Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | submitted=$batteryLabel (display unconfirmed) | V104 replies=$panelReplies/$panelChecks"
-                $nextBattery = $clock.Elapsed.TotalMilliseconds + $(if ($batteryLabel -eq '--') { 3000 } else { 10000 })
-                # The two kinds of clock reports share one keyboard transmit buffer.
-                $nextSample = $clock.Elapsed.TotalMilliseconds + $interval
-            } elseif ($cpuLoad -ne 255 -and ($frame -ne $lastFrame -or $started - $lastSend -ge 1000)) {
-                $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
-                $nextRadioSend = $started + 1000
-                $lastFrame = $frame
-                $lastSend = $started
-                $reports++
             }
-            if ($started -ge $nextLog -and $reports -gt 0) {
-                $cpuTempLabel = if ($cpuByte -eq 128) { '--' } else { "$cpuTemp$([char]0x00B0)C" }
-                $gpuLabel = if ($gpu) { "$gpuLoad% $gpuTemp$([char]0x00B0)C" } else { '--' }
-                $rate = if ($nextLog -gt 0) { ' | {0:F1} samples/s, {1:F1} reports/s' -f (1000 * $samples / ($started - $reportStart)), (1000 * $reports / ($started - $reportStart)) } else { '' }
-                Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $ramLoad%$rate"
-                $reportStart = $started
-                $nextLog = $started + 2500
-                $samples = $reports = 0
-            }
-            $delay = [int][Math]::Ceiling($nextSample - $clock.Elapsed.TotalMilliseconds)
-            if ($delay -gt 0) { [Threading.Thread]::Sleep($delay) }
+            $due = [Math]::Max($canSend, [Math]::Min($nextMetrics, $nextRepeat))
+            if ($canSend -gt $clock.Elapsed.TotalMilliseconds) { $due = $canSend }
+            $delay = [Math]::Ceiling($due - $clock.Elapsed.TotalMilliseconds)
+            if ($delay -gt 0) { [Threading.Thread]::Sleep([int][Math]::Min(150.0, $delay)) }
         }
     } finally { if ($nvidia) { $nvidia.Dispose() } }
 }
