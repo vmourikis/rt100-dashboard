@@ -15,7 +15,8 @@ Captured at 240 × 240 pixels in the V104 firmware emulator with the same sample
 | What's on your screen? | Where to start |
 |---|---|
 | Original Epomaker clock or GIF | Follow [steps 1–4](#1-check-compatibility). The first installation includes a display firmware update. |
-| This dashboard already works, including the charging label | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
+| This dashboard already shows the idle leaf | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
+| Upgrading from a dashboard without the leaf | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
 | Dashboard works, but you want it to start automatically | Go straight to [Start at sign-in](#start-at-sign-in). |
 | Dashes, missing readings, or a frozen screen | See [Troubleshooting](#troubleshooting). |
 
@@ -108,7 +109,7 @@ python v104/build_candidate.py firmwareOledFile.bin candidate.elf patched-displa
 Check that the tests passed and the final hash matches this value exactly.
 
 ```text
-AFF2639531B15E6505057DF72F8D67DAF8653E0FAC01C88FD1646CE5CF692BCE
+96DB872754D21FA264BE2E899FF64EF8F53AE798F2169C4A387632652B01524B
 ```
 
 ### D. Transfer the verified display file
@@ -157,9 +158,9 @@ To turn off automatic startup, open **Task Scheduler → Task Scheduler Library 
 
 ## Automatic power saving
 
-The dashboard refreshes once per second. After two minutes without keyboard or mouse activity in your Windows session, it samples the sensors every five seconds. Input automatically restores one-second updates. The app reads only the last input time.
+The dashboard refreshes every five seconds. After two minutes without keyboard or mouse activity in your Windows session, a green leaf appears in the top-right corner and readings refresh every ten seconds. Input clears the leaf, requests fresh readings and restores five-second updates. The app reads only the last input time.
 
-The screen expires stale metrics after five seconds, so the feed repeats the previous values halfway through each idle interval. The screen skips drawing unchanged cells. Wireless recovery and battery checks continue in both modes. Actual power savings depend on the hardware.
+The leaf travels with the sensor readings. The screen skips drawing unchanged cells and allows 24 seconds before showing stale metrics as dashes. Wireless recovery and battery checks continue in both modes. Actual power savings depend on the hardware.
 
 ## Battery and charging
 

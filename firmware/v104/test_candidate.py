@@ -108,6 +108,21 @@ def main():
         call(display, symbols["v104_tick"])
         assert not panel.windows
 
+    active = bytes(panel.pixels)
+    for idle in (True, False):
+        fields = bytearray(clock_fields(24, 58, 76, 67, 53))
+        if idle:
+            fields[3] += 14
+        display.mem_write(UART_BUFFER, relay(keyboard, bytes(fields)))
+        call(display, 0x01011FFE)
+        call(display, symbols["v104_tick"])
+        assert panel.windows and all(212 <= x <= x1 < 228 and 7 <= y <= y1 < 23
+                                     for (x,x1),(y,y1) in panel.windows)
+        assert (bytes(panel.pixels) != active) == idle
+        panel.windows.clear()
+        call(display, symbols["v104_tick"])
+        assert not panel.windows
+
     # Verify an ordinary clock frame continues at the first unpatched clock
     # instruction with the two displaced loads reproduced.
     address_after_hook = 0x01011DB4

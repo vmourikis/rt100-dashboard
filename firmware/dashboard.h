@@ -5,19 +5,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { DASHBOARD_PACKET_SIZE = 9, DASHBOARD_TIMEOUT_MS = 5000 };
+enum { DASHBOARD_PACKET_SIZE = 9, DASHBOARD_TIMEOUT_MS = 24000 };
 enum { BATTERY_CHARGING = 102 };
 
 typedef struct {
     uint8_t readings[5];
     uint32_t received_at;
     bool received;
+    bool idle;
 } Dashboard;
 
 typedef struct {
     uint8_t values[5];
     bool initialized;
     uint8_t battery;
+    bool idle;
 } DashboardSurface;
 
 typedef void (*FillRect)(void *context, unsigned x, unsigned y,

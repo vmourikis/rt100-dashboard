@@ -39,6 +39,7 @@ void v104_tick(void)
     for (unsigned i = 0; i < 5; ++i) snapshot.readings[i] = runtime->latest.readings[i];
     snapshot.received_at = runtime->latest.received_at;
     snapshot.received = runtime->latest.received;
+    snapshot.idle = runtime->latest.idle;
     const uint8_t battery = runtime->battery_received ? runtime->battery : 255;
     __asm__ volatile ("msr primask, %0" :: "r"(interrupt_mask) : "memory");
     v104_draw_frame(&runtime->screen, &snapshot, now, battery);

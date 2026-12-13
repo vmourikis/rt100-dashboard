@@ -179,9 +179,12 @@ public sealed class Rt100Screen : IDisposable
         SendKeyboardReport(Rt100System.EncodeDisplayClockReport(telemetry));
     }
 
-    public void ShowPatchedMetrics(byte cpuLoad, byte cpuTemp, byte gpuLoad, byte gpuTemp, byte ramLoad)
+    public void ShowPatchedMetrics(byte cpuLoad, byte cpuTemp, byte gpuLoad, byte gpuTemp, byte ramLoad, bool idle)
     {
-        SendKeyboardReport(Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, ramLoad));
+        var report = Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, ramLoad);
+        // Usage only occupies days 1–13. Mark idle in the same frame.
+        if (idle) report[11] += 14;
+        SendKeyboardReport(report);
     }
 
     public int? ReadBatteryPercentage()

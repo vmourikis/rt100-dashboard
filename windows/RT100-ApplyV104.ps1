@@ -47,7 +47,7 @@ $methods = @'
         string digest;
         using (var sha = System.Security.Cryptography.SHA256.Create())
             digest = BitConverter.ToString(sha.ComputeHash(image)).Replace("-", "");
-        if (image.Length != 101068 || digest != "AFF2639531B15E6505057DF72F8D67DAF8653E0FAC01C88FD1646CE5CF692BCE")
+        if (image.Length != 101276 || digest != "96DB872754D21FA264BE2E899FF64EF8F53AE798F2169C4A387632652B01524B")
             throw new InvalidOperationException("The selected file is not the verified V104 display candidate.");
         if (UsagePage != 0xFFFF || Usage != 2 || FeatureLength != 65 || Identify() != 1379)
             throw new InvalidOperationException("The connected device is not the expected wired RT100.");
@@ -67,7 +67,7 @@ $methods = @'
             }
             reports[page] = report;
         }
-        if (pages != 556 || sum != 0x2C344A)
+        if (pages != 559 || sum != 0x2C6563)
             throw new InvalidOperationException("The page stream differs from the emulated transfer.");
 
         Console.WriteLine("Requesting detachable display boot.");

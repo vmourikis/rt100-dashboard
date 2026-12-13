@@ -16,6 +16,22 @@ void v104_draw_frame(DashboardSurface *surface, const Dashboard *state,
     const bool first_draw = !surface->initialized;
     dashboard_draw(surface, state, millis, 240, 240, lcd_fill, 0);
     dashboard_draw_battery(surface, battery, first_draw, lcd_fill, 0);
+    const bool idle = state->idle && state->received &&
+                      millis - state->received_at < DASHBOARD_TIMEOUT_MS;
+    if (surface->idle != idle) {
+        static const uint8_t leaf[] = {
+            0x03, 0x1f, 0x7d, 0x7b, 0xf7, 0xef, 0x5e, 0x80
+        };
+        if (idle) {
+            for (unsigned y = 0; y < 8; ++y)
+                for (unsigned x = 0; x < 8; ++x)
+                    if (leaf[y] & (128u >> x))
+                        lcd_fill(0, 212 + x * 2, 7 + y * 2, 2, 2, 0x7f4e);
+        } else {
+            lcd_fill(0, 212, 7, 16, 16, 0x10e4);
+        }
+        surface->idle = idle;
+    }
 }
 
 /* This is the seven-byte payload seen by the display before the stock clock
@@ -29,7 +45,9 @@ bool v104_receive_clock(Dashboard *state, const uint8_t fields[7], uint32_t mill
         fields[4] > 23 || fields[5] > 59 || fields[6] > 59) return false;
 
     const unsigned thermal = (year - 7000) * 12 + fields[2] - 1;
-    const unsigned usage = (((fields[3] - 1u) * 24 + fields[4]) * 60 + fields[5]) * 60 + fields[6];
+    const bool idle = fields[3] > 14;
+    const unsigned day = fields[3] - (idle ? 14u : 0u);
+    const unsigned usage = (((day - 1u) * 24 + fields[4]) * 60 + fields[5]) * 60 + fields[6];
     if (thermal >= 167u * 167 || usage >= 102u * 102 * 102) return false;
 
     const unsigned cpu_temp = thermal / 167;
@@ -47,5 +65,7 @@ bool v104_receive_clock(Dashboard *state, const uint8_t fields[7], uint32_t mill
         0
     };
     packet[8] = dashboard_crc8(packet, 8);
-    return dashboard_receive(state, packet, sizeof packet, millis);
+    if (!dashboard_receive(state, packet, sizeof packet, millis)) return false;
+    state->idle = idle;
+    return true;
 }

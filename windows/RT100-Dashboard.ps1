@@ -171,7 +171,7 @@ function Send-LiveMetrics($screen, $monitor) {
     try {
         $gpuSource = if ($nvidia) { 'NVML' } else { 'nvidia-smi' }
         $transport = if ($screen.IsReceiver) { '2.4 GHz receiver' } else { 'wired USB' }
-        Write-Status "Live metrics started with $gpuSource over $transport. Active 1s, idle 5s after 120s."
+        Write-Status "Live metrics started with $gpuSource over $transport. Active 5s, idle 10s after 120s."
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previousCpu = [Rt100System]::CpuTimes()
         $previousTemp = $null
@@ -179,7 +179,7 @@ function Send-LiveMetrics($screen, $monitor) {
         $lastReceiverBattery = $null
         $nextBattery = $earliestBattery = $nextLinkCheck = $canSend = 0.0
         $nextMetrics = 500.0
-        $nextRepeat = [double]::PositiveInfinity
+
         $panelReplies = $panelChecks = 0
         $idle = $null
         $mode = 'active'
@@ -192,20 +192,20 @@ function Send-LiveMetrics($screen, $monitor) {
                 if ($null -ne $idle) {
                     # Refresh immediately on wake, even if the idle deadline is far away.
                     $nextMetrics = $now
-                    $nextRepeat = [double]::PositiveInfinity
+
                     $nextLinkCheck = $now
                     $previousTemp = $null
                     $lastReport = -1.0
                 }
                 $idle = $inactive
                 $mode = if ($idle) { 'idle' } else { 'active' }
-                $period = if ($idle) { 5000 } else { 1000 }
+                $period = if ($idle) { 10000 } else { 5000 }
                 Write-Status "Mode=$mode | fresh metrics every $period ms"
             }
 
             # A single sender owns the shared keyboard clock buffer. Never
             # catch up missed periods with a burst after sleep or radio delays.
-            $nextFrame = [Math]::Min($nextMetrics, $nextRepeat)
+            $nextFrame = $nextMetrics
             $room = $nextFrame - $now
             $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
                 $screen.ReceiverBattery -ne $lastReceiverBattery
@@ -229,11 +229,11 @@ function Send-LiveMetrics($screen, $monitor) {
                     $gpuTemp = if ($gpu) { $gpu[1] } else { 128 }
                     $ram = [Rt100System]::MemoryGiB()
                     $ramLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
-                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
+                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad, $idle)
                     $sent = $clock.Elapsed.TotalMilliseconds
                     $canSend = $sent + 200
                     $nextMetrics = $now + $period
-                    $nextRepeat = if ($idle) { $now + 2500 } else { [double]::PositiveInfinity }
+
                     $gap = if ($lastFresh -ge 0) { [int]($now - $lastFresh) } else { 0 }
                     $lastFresh = $now
                     if ($idle -or $lastReport -lt 0 -or $now - $lastReport -ge 2800) {
@@ -242,12 +242,6 @@ function Send-LiveMetrics($screen, $monitor) {
                         Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $ramLoad% | $mode | sample gap $gap ms"
                         $lastReport = $now
                     }
-                } elseif ($now -ge $nextRepeat) {
-                    # Installed V104 expires metrics at 5000 ticks. Reuse the
-                    # exact last values once so no cells are redrawn when idle.
-                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
-                    $nextRepeat = [double]::PositiveInfinity
-                    $canSend = $clock.Elapsed.TotalMilliseconds + 200
                 } elseif ($screen.IsReceiver -and $now -ge $nextLinkCheck -and $room -ge 450 -and $lastFresh -ge 0) {
                     $panelChecks++
                     if ($screen.CheckPanelLink()) {
@@ -269,7 +263,7 @@ function Send-LiveMetrics($screen, $monitor) {
                     Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | submitted=$batteryLabel (display unconfirmed) | V104 replies=$panelReplies/$panelChecks"
                 }
             }
-            $due = [Math]::Max($canSend, [Math]::Min($nextMetrics, $nextRepeat))
+            $due = [Math]::Max($canSend, $nextMetrics)
             if ($canSend -gt $clock.Elapsed.TotalMilliseconds) { $due = $canSend }
             $delay = [Math]::Ceiling($due - $clock.Elapsed.TotalMilliseconds)
             if ($delay -gt 0) { [Threading.Thread]::Sleep([int][Math]::Min(150.0, $delay)) }
