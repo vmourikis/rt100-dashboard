@@ -104,6 +104,11 @@ public sealed class Rt100Screen : IDisposable
         Send(Rt100System.EncodeDisplayClockReport(telemetry));
     }
 
+    public void ShowPatchedMetrics(byte cpuLoad, byte cpuTemp, byte gpuLoad, byte gpuTemp, byte ramLoad)
+    {
+        Send(Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, ramLoad));
+    }
+
     public int? ReadBatteryPercentage()
     {
         var request = new byte[64];
@@ -112,7 +117,11 @@ public sealed class Rt100Screen : IDisposable
         Send(request);
         Thread.Sleep(100);
         byte[] response = Read();
-        return response[1] == 0x83 && response[2] <= 100 ? (int?)response[2] : null;
+        if (response[1] != 0x83) return null;
+        // V108 can force status 1 in USB mode even with no battery sample.
+        // A zero in this state cannot distinguish an empty cell from missing data.
+        if (response[3] == 1 && response[2] == 0) return null;
+        return response[2] <= 100 ? (int?)response[2] : null;
     }
 
     public void ShowPatchedBattery(int? percentage)
@@ -182,9 +191,14 @@ public static class Rt100System
             telemetry[1] != 'T' || telemetry[2] != 1)
             throw new ArgumentException("Expected a V104 dashboard telemetry packet.");
 
-        int thermal = TemperatureIndex(telemetry[4]) * 167 + TemperatureIndex(telemetry[6]);
-        int usage = (UsageIndex(telemetry[3]) * 102 + UsageIndex(telemetry[5])) * 102 +
-                    UsageIndex(telemetry[7]);
+        return EncodeDisplayClockReport(telemetry[3], telemetry[4], telemetry[5], telemetry[6], telemetry[7]);
+    }
+
+    internal static byte[] EncodeDisplayClockReport(byte cpuLoad, byte cpuTemp,
+                                                    byte gpuLoad, byte gpuTemp, byte ramLoad)
+    {
+        int thermal = TemperatureIndex(cpuTemp) * 167 + TemperatureIndex(gpuTemp);
+        int usage = (UsageIndex(cpuLoad) * 102 + UsageIndex(gpuLoad)) * 102 + UsageIndex(ramLoad);
         int year = 7000 + thermal / 12;
 
         // The patched display interprets a reserved calendar range as telemetry.
@@ -243,5 +257,77 @@ public static class Rt100System
         long idle, kernel, user;
         if (!GetSystemTimes(out idle, out kernel, out user)) throw new Win32Exception();
         return new[] { idle, kernel + user };
+    }
+}
+
+public sealed class Rt100Nvidia : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Utilization
+    {
+        public uint Gpu, Memory;
+    }
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int nvmlInit_v2();
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int nvmlShutdown();
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out Utilization utilization);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int nvmlDeviceGetTemperature(IntPtr device, uint sensor, out uint temperature);
+
+    IntPtr device;
+
+    Rt100Nvidia(IntPtr device) { this.device = device; }
+
+    public static Rt100Nvidia TryOpen()
+    {
+        try
+        {
+            if (nvmlInit_v2() != 0) return null;
+            bool opened = false;
+            try
+            {
+                IntPtr device;
+                if (nvmlDeviceGetHandleByIndex_v2(0, out device) != 0 ||
+                    device == IntPtr.Zero) return null;
+                var reader = new Rt100Nvidia(device);
+                if (reader.Read() == null) return null;
+                opened = true;
+                return reader;
+            }
+            finally { if (!opened) nvmlShutdown(); }
+        }
+        catch (DllNotFoundException) { return null; }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    public int[] Read()
+    {
+        Utilization utilization;
+        uint temperature;
+        if (nvmlDeviceGetUtilizationRates(device, out utilization) != 0 ||
+            nvmlDeviceGetTemperature(device, 0, out temperature) != 0 ||
+            utilization.Gpu > 100 || temperature > 125) return null;
+        return new[] { (int)utilization.Gpu, (int)temperature };
+    }
+
+    public void Dispose()
+    {
+        if (device == IntPtr.Zero) return;
+        device = IntPtr.Zero;
+        nvmlShutdown();
     }
 }

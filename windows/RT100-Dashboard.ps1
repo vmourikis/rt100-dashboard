@@ -101,18 +101,23 @@ function Write-Status($message) {
     Write-Output $message
 }
 
-function Read-Cpu($monitor) {
-    $temperature = $null
+function Read-CpuTemperature($monitor) {
     if ($monitor) {
         try {
-            $cpuTemperatures = foreach ($cpu in $monitor.Hardware) {
+            foreach ($cpu in $monitor.Hardware) {
                 $cpu.Update()
-                $cpu.Sensors | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -eq 'CPU Package' -and $null -ne $_.Value }
+                foreach ($sensor in $cpu.Sensors) {
+                    if ($sensor.SensorType -eq 'Temperature' -and $sensor.Name -eq 'CPU Package' -and $null -ne $sensor.Value) {
+                        return [int][Math]::Round($sensor.Value)
+                    }
+                }
             }
-            $reading = $cpuTemperatures | Select-Object -First 1
-            if ($reading) { $temperature = [int][Math]::Round($reading.Value) }
         } catch { Write-Warning "CPU temperature is unavailable: $($_.Exception.Message)" }
     }
+}
+
+function Read-Cpu($monitor) {
+    $temperature = Read-CpuTemperature $monitor
     $start = [Rt100System]::CpuTimes()
     Start-Sleep -Milliseconds 500
     $stop = [Rt100System]::CpuTimes()
@@ -122,25 +127,118 @@ function Read-Cpu($monitor) {
     [pscustomobject]@{ Load = [int]$cpuLoad; Temperature = $temperature }
 }
 
+function Read-NvidiaCli {
+    $gpu = & nvidia-smi --id=0 --query-gpu=temperature.gpu,utilization.gpu --format=csv,noheader,nounits
+    if ($LASTEXITCODE -eq 0 -and $gpu -match '^\s*(\d+)\s*,\s*(\d+)\s*$') {
+        return [int]$Matches[2], [int]$Matches[1]
+    }
+}
+
 function Read-Metrics($monitor) {
     $cpu = Read-Cpu $monitor
     $degree = [char]0x00B0
     $cpuTemperature = '--'
     if ($null -ne $cpu.Temperature) { $cpuTemperature = '{0}{1}C' -f $cpu.Temperature,$degree }
     $ram = [Rt100System]::MemoryGiB()
-    $gpu = & nvidia-smi --id=0 --query-gpu=temperature.gpu,utilization.gpu --format=csv,noheader,nounits
-    if ($LASTEXITCODE -ne 0 -or $gpu -notmatch '^\s*(\d+)\s*,\s*(\d+)\s*$') {
+    $gpu = Read-NvidiaCli
+    if (!$gpu) {
         throw 'NVIDIA did not return GPU temperature and usage.'
     }
     [pscustomobject]@{
         CpuLoad = $cpu.Load
         CpuTemperature = $cpuTemperature
-        GpuLoad = [int]$Matches[2]
-        GpuTemperature = '{0}{1}C' -f $Matches[1],$degree
+        GpuLoad = $gpu[0]
+        GpuTemperature = '{0}{1}C' -f $gpu[1],$degree
         RamLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
         RamUsed = [Math]::Round($ram[0], 1)
         RamTotal = [Math]::Round($ram[1], 1)
     }
+}
+
+function Send-LiveMetrics($screen, $monitor) {
+    $nvidia = [Rt100Nvidia]::TryOpen()
+    try {
+        $gpuSource = if ($nvidia) { 'NVML' } else { 'nvidia-smi' }
+        Write-Status "Live metrics started with $gpuSource. CPU updates every half second using a one-second average."
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $previousCpu = [Rt100System]::CpuTimes()
+        $windowStart = $previousCpu
+        $previousTemp = Read-CpuTemperature $monitor
+        $cpuLoad = 255
+        $cpuTemp = $null
+        $gpu = $null
+        $battery = $null
+        $nextBattery = $nextGpu = $nextLog = 0.0
+        $nextCpu = 500.0
+        $lastFrame = -1L
+        $lastSend = -1000.0
+        $reportStart = 0.0
+        $samples = $reports = 0
+
+        while (!$StopFile -or !(Test-Path -LiteralPath $StopFile)) {
+            $started = $clock.Elapsed.TotalMilliseconds
+            $nextSample = $started + 100
+            if ($started -ge $nextCpu) {
+                $cpu = [Rt100System]::CpuTimes()
+                $elapsed = $cpu[1] - $windowStart[1]
+                if ($elapsed -gt 0) {
+                    $load = 100 * (1 - (($cpu[0] - $windowStart[0]) / $elapsed))
+                    $cpuLoad = [int][Math]::Round([Math]::Min(100, [Math]::Max(0, $load)))
+                }
+                $windowStart = $previousCpu
+                $previousCpu = $cpu
+                $currentTemp = Read-CpuTemperature $monitor
+                $cpuTemp = $currentTemp
+                if ($null -ne $previousTemp -and $null -ne $currentTemp) {
+                    $cpuTemp = [int][Math]::Round(($previousTemp + $currentTemp) / 2.0)
+                }
+                $previousTemp = $currentTemp
+                $nextCpu = $started + 500
+            }
+            if ($started -ge $nextGpu) {
+                if ($nvidia) {
+                    $gpu = $nvidia.Read()
+                    $nextGpu = $started + 100
+                } else {
+                    $gpu = Read-NvidiaCli
+                    $nextGpu = $started + 1000
+                }
+            }
+            $ram = [Rt100System]::MemoryGiB()
+            $ramLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
+            $cpuByte = if ($null -ne $cpuTemp -and $cpuTemp -ge -40 -and $cpuTemp -le 125) { $cpuTemp -band 255 } else { 128 }
+            $gpuLoad = if ($gpu) { $gpu[0] } else { 255 }
+            $gpuTemp = if ($gpu) { $gpu[1] } else { 128 }
+            $frame = $cpuLoad + ($cpuByte -shl 8) + ($gpuLoad -shl 16) +
+                ([long]$gpuTemp -shl 24) + ([long]$ramLoad -shl 32)
+            $samples++
+
+            if ($started -ge $nextBattery) {
+                $battery = $screen.ReadBatteryPercentage()
+                $screen.ShowPatchedBattery($battery)
+                $nextBattery = $clock.Elapsed.TotalMilliseconds + 15000
+                # The two kinds of clock reports share one keyboard transmit buffer.
+                $nextSample = $clock.Elapsed.TotalMilliseconds + 50
+            } elseif ($cpuLoad -ne 255 -and ($frame -ne $lastFrame -or $started - $lastSend -ge 1000)) {
+                $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
+                $lastFrame = $frame
+                $lastSend = $started
+                $reports++
+            }
+            if ($started -ge $nextLog -and $reports -gt 0) {
+                $batteryLabel = if ($null -eq $battery) { '--' } else { "$battery%" }
+                $cpuTempLabel = if ($cpuByte -eq 128) { '--' } else { "$cpuTemp$([char]0x00B0)C" }
+                $gpuLabel = if ($gpu) { "$gpuLoad% $gpuTemp$([char]0x00B0)C" } else { '--' }
+                $rate = if ($nextLog -gt 0) { ' | {0:F1} samples/s, {1:F1} reports/s' -f (1000 * $samples / ($started - $reportStart)), (1000 * $reports / ($started - $reportStart)) } else { '' }
+                Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $ramLoad%$rate"
+                $reportStart = $started
+                $nextLog = $started + 2500
+                $samples = $reports = 0
+            }
+            $delay = [int][Math]::Ceiling($nextSample - $clock.Elapsed.TotalMilliseconds)
+            if ($delay -gt 0) { [Threading.Thread]::Sleep($delay) }
+        }
+    } finally { if ($nvidia) { $nvidia.Dispose() } }
 }
 
 function ConvertTo-FirmwareTemperature([string]$reading) {
@@ -189,30 +287,8 @@ try {
     }
     if ($PatchedLive) {
         $screen = Open-WiredScreen
-        try {
-            $lastReading = $null
-            $batteryTimer = [Diagnostics.Stopwatch]::StartNew()
-            $battery = $null
-            $readBattery = $true
-            while (!$StopFile -or !(Test-Path -LiteralPath $StopFile)) {
-                $metrics = Read-Metrics $monitor
-                if ($readBattery -or $batteryTimer.Elapsed.TotalSeconds -ge 15) {
-                    $battery = $screen.ReadBatteryPercentage()
-                    $screen.ShowPatchedBattery($battery)
-                    $batteryTimer.Restart()
-                    $readBattery = $false
-                    Start-Sleep -Milliseconds 100
-                }
-                $screen.ShowPatchedMetrics((New-FirmwarePacket $metrics))
-                $batteryLabel = if ($null -eq $battery) { '--' } else { "$battery%" }
-                $reading = "BAT $batteryLabel | CPU $($metrics.CpuLoad)% $($metrics.CpuTemperature) | GPU $($metrics.GpuLoad)% $($metrics.GpuTemperature) | RAM $($metrics.RamLoad)%"
-                if ($reading -ne $lastReading) {
-                    Write-Status $reading
-                    $lastReading = $reading
-                }
-                Start-Sleep -Seconds 2
-            }
-        } finally { $screen.Dispose() }
+        try { Send-LiveMetrics $screen $monitor }
+        finally { $screen.Dispose() }
         return
     }
     if ($NativeOnce -or $NativeLive) {

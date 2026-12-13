@@ -6,6 +6,8 @@ Tested on wired RT100 device ID **1379** with keyboard firmware **V108** and dis
 
 ## Windows telemetry
 
+The feed samples GPU and RAM approximately every 100 ms using NVML when available. CPU usage spans two half-second intervals, and CPU package temperature uses the last two samples. The display receives changed readings and a periodic refresh. A zero battery reading with wired status 1 appears as `--` because that combination can also indicate missing data.
+
 - Use Windows PowerShell, the NVIDIA driver with `nvidia-smi` on PATH, and a wired USB connection.
 - For CPU package temperature, install [PawnIO](https://pawnio.eu/) and put the files from the Windows [LibreHardwareMonitor release](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) in `work/LibreHardwareMonitor`. The process needs administrator access to the sensor. An unavailable CPU sensor appears as dashes.
 - Once the display firmware is installed, double-click `windows/Start RT100 Dashboard.cmd` to start the live feed. Use `windows/Stop RT100 Dashboard.cmd` to stop it.
