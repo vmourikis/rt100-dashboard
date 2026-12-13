@@ -34,13 +34,20 @@ $methods = @'
         return Read();
     }
 
+    public byte[] ReadPanelRevision()
+    {
+        Send(DisplayCommand(0xAD));
+        Thread.Sleep(250);
+        return Read();
+    }
+
     public void ApplyV104Display(string path)
     {
         var image = System.IO.File.ReadAllBytes(path);
         string digest;
         using (var sha = System.Security.Cryptography.SHA256.Create())
             digest = BitConverter.ToString(sha.ComputeHash(image)).Replace("-", "");
-        if (image.Length != 100960 || digest != "121D7F318B147AD48286F73DC30CE61B7D8647711470C7CFE0FC02E3E59A8482")
+        if (image.Length != 101068 || digest != "AFF2639531B15E6505057DF72F8D67DAF8653E0FAC01C88FD1646CE5CF692BCE")
             throw new InvalidOperationException("The selected file is not the verified V104 display candidate.");
         if (UsagePage != 0xFFFF || Usage != 2 || FeatureLength != 65 || Identify() != 1379)
             throw new InvalidOperationException("The connected device is not the expected wired RT100.");
@@ -60,7 +67,7 @@ $methods = @'
             }
             reports[page] = report;
         }
-        if (pages != 554 || sum != 0x2C0775)
+        if (pages != 556 || sum != 0x2C344A)
             throw new InvalidOperationException("The page stream differs from the emulated transfer.");
 
         Console.WriteLine("Requesting detachable display boot.");
@@ -140,6 +147,11 @@ try {
                 throw 'The wired RT100 reports a different firmware identity.'
             }
             if (!$ImagePath) { throw 'Specify the verified firmware candidate with -ImagePath.' }
+            $panel = $screen.ReadPanelRevision()
+            Write-Output ("Panel revision " + [BitConverter]::ToString($panel, 1, 3))
+            if ([BitConverter]::ToString($panel, 1, 3) -ne 'AD-04-01') {
+                throw 'Expected an attached V104 panel.'
+            }
             $screen.ApplyV104Display((Resolve-Path -LiteralPath $ImagePath).Path)
             Start-Sleep -Seconds 2
             if ($screen.Identify() -ne 1379) { throw 'The normal USB keyboard interface did not answer after the screen transfer.' }

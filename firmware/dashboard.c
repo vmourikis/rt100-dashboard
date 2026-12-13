@@ -5,7 +5,7 @@ enum {
     MISSING_PERCENT = 255, MISSING_TEMP = 128
 };
 
-static const char glyph_chars[] = "0123456789CPUGRAM%~-BT";
+static const char glyph_chars[] = "0123456789CPUGRAM%~-BTHIN^";
 static const uint8_t glyphs[][7] = {
     {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14},
     {14,17,1,2,4,8,31},    {30,1,1,14,1,1,30},
@@ -17,7 +17,9 @@ static const uint8_t glyphs[][7] = {
     {30,17,17,30,20,18,17},{14,17,17,31,17,17,17},
     {17,27,21,21,17,17,17},{25,25,2,4,8,19,19},
     {6,9,9,6,0,0,0},      {0,0,0,31,0,0,0},
-    {30,17,17,30,17,17,30}, {31,4,4,4,4,4,4}
+    {30,17,17,30,17,17,30}, {31,4,4,4,4,4,4},
+    {17,17,17,31,17,17,17}, {14,4,4,4,4,4,14},
+    {17,25,25,21,19,19,17}, {2,6,12,31,6,12,8}
 };
 
 uint8_t dashboard_crc8(const uint8_t *bytes, size_t count)
@@ -113,8 +115,13 @@ void dashboard_draw_battery(DashboardSurface *surface, uint8_t battery, bool fir
     const unsigned scale = 2;
     if (first_draw) draw_text(fill, context, 12, y, scale, 0x8f56, "BAT");
     if (first_draw || surface->battery != battery) {
-        fill(context, 69, y, 46, 14, 0x10e4);
-        draw_value(fill, context, 115, y, scale, battery, battery <= 100, false);
+        fill(context, 69, y, 114, 14, 0x10e4);
+        if (battery == BATTERY_CHARGING) {
+            draw_text(fill, context, 69, y, scale, 0xff26, "^");
+            draw_text(fill, context, 87, y, scale, 0xffff, "CHARGING");
+        } else {
+            draw_value(fill, context, 115, y, scale, battery, battery <= 100, false);
+        }
         surface->battery = battery;
     }
 }

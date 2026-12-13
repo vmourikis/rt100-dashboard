@@ -95,15 +95,18 @@ def main():
 
     panel.windows.clear()
     before_battery = bytes(panel.pixels)
-    for level in (33, 100, 101):
+    for level in (33, 102, 100, 101, 102, 72):
         frame = relay(keyboard, struct.pack("<HBBBBB", 9500 + level, 1, 1, 0, 0, 0))
         display.mem_write(UART_BUFFER, frame)
         call(display, 0x01011FFE)
         call(display, symbols["v104_tick"])
-        assert panel.windows and all(69 <= x0 < x1 <= 115 and 8 <= y0 < y1 <= 22
+        assert panel.windows and all(69 <= x0 < x1 < 183 and 8 <= y0 < y1 < 22
                                      for (x0, x1), (y0, y1) in panel.windows)
+        assert any(x0 >= 170 for (x0, _), _ in panel.windows) == (level == 102)
         assert panel.pixels[first_metric_line:] == before_battery[first_metric_line:]
         panel.windows.clear()
+        call(display, symbols["v104_tick"])
+        assert not panel.windows
 
     # Verify an ordinary clock frame continues at the first unpatched clock
     # instruction with the two displaced loads reproduced.

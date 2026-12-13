@@ -180,7 +180,7 @@ function Send-LiveMetrics($screen, $monitor) {
         $cpuLoad = 255
         $cpuTemp = $null
         $gpu = $null
-        $battery = $null
+        $batteryLabel = '--'
         $lastReceiverBattery = $null
         $earliestBattery = 0.0
         $nextBattery = $nextGpu = $nextLog = 0.0
@@ -253,25 +253,14 @@ function Send-LiveMetrics($screen, $monitor) {
             } elseif ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
                 $direct = $screen.ReadBatteryPercentage()
                 $power = $screen.BatteryPowerFlag
-                # ShowPatchedBattery polls the receiver again before sending.
+                # ShowBatteryState polls the receiver again before sending.
                 # Keep the sample that was paired with the keyboard reply.
                 $lastReceiverBattery = $screen.ReceiverBattery
-                $battery = $direct
-                $source = 'keyboard'
-                if ($screen.IsReceiver -and $power -in 1,2 -and
-                    $lastReceiverBattery -gt 0 -and $lastReceiverBattery -le 100) {
-                    $battery = $lastReceiverBattery
-                    $source = 'receiver'
-                }
-                $screen.ShowPatchedBattery($battery)
+                $batteryLabel = $screen.ShowBatteryState($direct, $power)
                 $nextRadioSend = $started + 1000
                 $earliestBattery = $clock.Elapsed.TotalMilliseconds + 2000
-                if ($screen.IsReceiver -and $null -ne $battery) {
-                    Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | source=$source | submitted=$battery% (display unconfirmed) | V104 replies=$panelReplies/$panelChecks"
-                }
-                $retryBattery = $screen.IsReceiver -and $null -eq $battery
-                if ($retryBattery) { Write-Status "Receiver battery unavailable, retrying in 5 seconds" }
-                $nextBattery = $clock.Elapsed.TotalMilliseconds + $(if ($retryBattery) { 5000 } else { 15000 })
+                Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | submitted=$batteryLabel (display unconfirmed) | V104 replies=$panelReplies/$panelChecks"
+                $nextBattery = $clock.Elapsed.TotalMilliseconds + $(if ($batteryLabel -eq '--') { 3000 } else { 10000 })
                 # The two kinds of clock reports share one keyboard transmit buffer.
                 $nextSample = $clock.Elapsed.TotalMilliseconds + $interval
             } elseif ($cpuLoad -ne 255 -and ($frame -ne $lastFrame -or $started - $lastSend -ge 1000)) {
@@ -282,7 +271,6 @@ function Send-LiveMetrics($screen, $monitor) {
                 $reports++
             }
             if ($started -ge $nextLog -and $reports -gt 0) {
-                $batteryLabel = if ($null -eq $battery) { '--' } else { "$battery%" }
                 $cpuTempLabel = if ($cpuByte -eq 128) { '--' } else { "$cpuTemp$([char]0x00B0)C" }
                 $gpuLabel = if ($gpu) { "$gpuLoad% $gpuTemp$([char]0x00B0)C" } else { '--' }
                 $rate = if ($nextLog -gt 0) { ' | {0:F1} samples/s, {1:F1} reports/s' -f (1000 * $samples / ($started - $reportStart)), (1000 * $reports / ($started - $reportStart)) } else { '' }

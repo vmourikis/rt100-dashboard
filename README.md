@@ -8,13 +8,20 @@ Tested on wired RT100 device ID **1379** with keyboard firmware **V108** and dis
 
 Plug in the paired 2.4 GHz receiver and set the keyboard switch to ON in 2.4 GHz mode. The USB charging cable is optional. The feed checks the receiver link and keyboard ID before sending metrics. The tested receiver has USB ID `3151:4011`.
 
-The feed checks the keyboard's power state about every 15 seconds and when the receiver percentage changes. On external power it uses the receiver estimate (1–100%). On battery power it uses the direct keyboard reply. If the receiver estimate is unavailable or zero while powered, it falls back to the keyboard. An unknown value appears as `--` and triggers a retry after five seconds. The two estimates can differ, so plugging or unplugging can cause a jump.
+The feed checks the keyboard's power state about every 10 seconds and when the receiver percentage changes. The charging indicator requires the matching display and Windows updates in this revision.
+
+| Keyboard status | Battery row |
+|---|---|
+| On battery (0) | Percentage reported directly by the keyboard |
+| External power (1) | BAT ⚡ CHARGING |
+| Full (2) | BAT 100% |
+| Unknown | BAT -- with a retry after three seconds |
 
 The keyboard can report 100% across a range of sensor readings. If all PC fields show dashes while BAT stays visible, the screen has stopped receiving fresh metrics. BAT can retain its previous value.
 
 On the paired receiver, the Windows feed reads the V104 panel revision about every three seconds between regular updates. This read uses a separate path that releases a stuck pending clock report in the V108 emulator. The log shows successful V104 replies and total attempts for each session. A reply confirms the panel link, but Windows cannot see the pixels. No firmware update is needed to add these checks to an existing V104 dashboard.
 
-The feed falls back to wired USB with the switch OFF. Wired V108 can retain the previous battery percentage. An ambiguous wired zero appears as `--`. Firmware installation always requires wired mode.
+The feed falls back to wired USB with the switch OFF. Wired V108 forces the external power flag and can retain the previous battery percentage, so CHARGING may stay visible even when the battery is full. The full indication has been tested in emulation. Firmware installation always requires wired mode.
 
 The feed samples GPU and RAM approximately every 500 ms over the receiver and 100 ms over USB using NVML when available. CPU usage spans two sampling intervals of about half a second each, and CPU package temperature uses the last two samples. Wireless screen updates are limited to one per second to reduce stalls. A battery update takes one of those slots. If BAT shows dashes after a powered restart, unplug only the charging cable until a percentage appears, then reconnect it.
 

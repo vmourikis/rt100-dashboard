@@ -211,11 +211,15 @@ public sealed class Rt100Screen : IDisposable
         return response[2] <= 100 ? (int?)response[2] : null;
     }
 
-    public void ShowPatchedBattery(int? percentage)
+    public string ShowBatteryState(int? percentage, int? power)
     {
         if (percentage < 0 || percentage > 100)
             throw new ArgumentOutOfRangeException("percentage");
-        int year = 9500 + (percentage ?? 101);
+        // V108 can retain the previous percentage while external power is
+        // connected. Only the explicit full flag overrides charging.
+        int state = power == 1 ? 102 : power == 2 ? 100 :
+            power == 0 ? (percentage ?? 101) : 101;
+        int year = 9500 + state;
         var report = new byte[64];
         report[0] = 0x28;
         Checksum(report);
@@ -224,6 +228,7 @@ public sealed class Rt100Screen : IDisposable
         report[10] = 1;
         report[11] = 1;
         SendKeyboardReport(report);
+        return state == 102 ? "CHARGING" : state == 101 ? "--" : state + "%";
     }
 
     // Image format documented by epomaker-controller, with a leading report ID added by Send.

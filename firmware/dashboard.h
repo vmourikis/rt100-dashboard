@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 enum { DASHBOARD_PACKET_SIZE = 9, DASHBOARD_TIMEOUT_MS = 5000 };
+enum { BATTERY_CHARGING = 102 };
 
 typedef struct {
     uint8_t readings[5];

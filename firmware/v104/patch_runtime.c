@@ -20,7 +20,7 @@ _Static_assert(sizeof(DisplayRuntime) <= 32, "Display state must fit in the rese
 bool v104_capture(const uint8_t fields[7])
 {
     const unsigned year = (unsigned)fields[0] | ((unsigned)fields[1] << 8);
-    if (year >= 9500 && year <= 9601 &&
+    if (year >= 9500 && year <= 9500 + BATTERY_CHARGING &&
         fields[2] == 1 && fields[3] == 1 &&
         fields[4] == 0 && fields[5] == 0 && fields[6] == 0) {
         runtime->battery = year == 9601 ? 255 : (uint8_t)(year - 9500);
