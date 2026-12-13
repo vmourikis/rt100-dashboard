@@ -10,9 +10,12 @@ enum { BATTERY_CHARGING = 102 };
 
 typedef struct {
     uint8_t readings[5];
+    uint8_t battery_code;
+    uint16_t used_tenths;
     uint32_t received_at;
     bool received;
     bool idle;
+    uint16_t total_gb;
 } Dashboard;
 
 typedef struct {
@@ -20,6 +23,7 @@ typedef struct {
     bool initialized;
     uint8_t battery;
     bool idle;
+    uint16_t used_tenths, total_gb;
 } DashboardSurface;
 
 typedef void (*FillRect)(void *context, unsigned x, unsigned y,

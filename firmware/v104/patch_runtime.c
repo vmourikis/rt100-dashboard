@@ -8,8 +8,6 @@ typedef struct {
     Dashboard latest;
     DashboardSurface screen;
     uint32_t ticks;
-    uint8_t battery;
-    bool battery_received;
 } DisplayRuntime;
 
 /* The patch extends the stock application's adjacent zero-initialized RAM
@@ -21,10 +19,14 @@ bool v104_capture(const uint8_t fields[7])
 {
     const unsigned year = (unsigned)fields[0] | ((unsigned)fields[1] << 8);
     if (year >= 9500 && year <= 9500 + BATTERY_CHARGING &&
-        fields[2] == 1 && fields[3] == 1 &&
-        fields[4] == 0 && fields[5] == 0 && fields[6] == 0) {
-        runtime->battery = year == 9601 ? 255 : (uint8_t)(year - 9500);
-        runtime->battery_received = true;
+        fields[2] >= 1 && fields[2] <= 12 && fields[3] >= 1 && fields[3] <= 28 &&
+        fields[4] < 24 && fields[5] < 60 && fields[6] < 60) {
+        unsigned total = (fields[2]-1)*28 + fields[3]-1;
+        unsigned used = (fields[4]*60 + fields[5])*60 + fields[6];
+        if (used > total*10) return false;
+        runtime->latest.battery_code = (uint8_t)(year - 9499);
+        runtime->latest.total_gb = total;
+        runtime->latest.used_tenths = used;
         return true;
     }
     return v104_receive_clock(&runtime->latest, fields, runtime->ticks);
@@ -40,7 +42,10 @@ void v104_tick(void)
     snapshot.received_at = runtime->latest.received_at;
     snapshot.received = runtime->latest.received;
     snapshot.idle = runtime->latest.idle;
-    const uint8_t battery = runtime->battery_received ? runtime->battery : 255;
+    snapshot.total_gb = runtime->latest.total_gb;
+    snapshot.used_tenths = runtime->latest.used_tenths;
+    const uint8_t code = runtime->latest.battery_code;
+    const uint8_t battery = !code || code == 102 ? 255 : code - 1;
     __asm__ volatile ("msr primask, %0" :: "r"(interrupt_mask) : "memory");
     v104_draw_frame(&runtime->screen, &snapshot, now, battery);
 }

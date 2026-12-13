@@ -5,7 +5,7 @@ enum {
     MISSING_PERCENT = 255, MISSING_TEMP = 128
 };
 
-static const char glyph_chars[] = "0123456789CPUGRAM%~-BTHIN^";
+static const char glyph_chars[] = "0123456789CPUGRAM%~-BTHIN^./";
 static const uint8_t glyphs[][7] = {
     {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14},
     {14,17,1,2,4,8,31},    {30,1,1,14,1,1,30},
@@ -19,7 +19,8 @@ static const uint8_t glyphs[][7] = {
     {6,9,9,6,0,0,0},      {0,0,0,31,0,0,0},
     {30,17,17,30,17,17,30}, {31,4,4,4,4,4,4},
     {17,17,17,31,17,17,17}, {14,4,4,4,4,4,14},
-    {17,25,25,21,19,19,17}, {2,6,12,31,6,12,8}
+    {17,25,25,21,19,19,17}, {2,6,12,31,6,12,8},
+    {0,0,0,0,0,6,6}, {1,1,2,4,8,16,16}
 };
 
 uint8_t dashboard_crc8(const uint8_t *bytes, size_t count)
@@ -88,7 +89,7 @@ static void draw_text(FillRect fill, void *context, unsigned x, unsigned y,
 }
 
 static void draw_value(FillRect fill, void *context, unsigned right, unsigned y,
-                       unsigned scale, int value, bool available, bool temp)
+                       unsigned scale, int value, bool available, bool temp, bool hot)
 {
     char text[7];
     unsigned length = 0;
@@ -105,7 +106,16 @@ static void draw_value(FillRect fill, void *context, unsigned right, unsigned y,
         if (temp) text[length++] = 'C';
     }
     text[length] = '\0';
-    draw_text(fill, context, right - (6 * length - 1) * scale, y, scale, 0xffff, text);
+    draw_text(fill, context, right - (6 * length - 1) * scale, y, scale,
+              hot && available ? 0xf800 : 0xffff, text);
+}
+
+static char *digits(char *p, unsigned n)
+{
+    if (n >= 100) *p++ = '0' + n / 100;
+    if (n >= 10) *p++ = '0' + n / 10 % 10;
+    *p++ = '0' + n % 10;
+    return p;
 }
 
 void dashboard_draw_battery(DashboardSurface *surface, uint8_t battery, bool first_draw,
@@ -120,7 +130,7 @@ void dashboard_draw_battery(DashboardSurface *surface, uint8_t battery, bool fir
             draw_text(fill, context, 69, y, scale, 0xff26, "^");
             draw_text(fill, context, 87, y, scale, 0xffff, "CHARGING");
         } else {
-            draw_value(fill, context, 115, y, scale, battery, battery <= 100, false);
+            draw_value(fill, context, 115, y, scale, battery, battery <= 100, false, false);
         }
         surface->battery = battery;
     }
@@ -139,6 +149,7 @@ void dashboard_draw(DashboardSurface *surface, const Dashboard *state, uint32_t 
                       (uint32_t)(now_ms - state->received_at) < DASHBOARD_TIMEOUT_MS;
     const uint16_t background = 0x10e4;
     const bool first_draw = !surface->initialized;
+    const unsigned alerts = live && state->readings[4] < 4 ? state->readings[4] : 0;
 
     if (first_draw) fill(context, 0, 0, width, height, background);
     for (unsigned row = 0; row < 3; ++row) {
@@ -155,24 +166,48 @@ void dashboard_draw(DashboardSurface *surface, const Dashboard *state, uint32_t 
                      width - 2 * margin, 1, 0x3248);
             }
         }
+        if (row == 2) {
+            unsigned total = live ? state->total_gb : 0;
+            unsigned used = total ? state->used_tenths : 0;
+            if (first_draw || surface->total_gb != total || surface->used_tenths != used) {
+                char text[13] = "--";
+                if (total && total <= 335 && used <= total * 10) {
+                    char *p = digits(text, used / 10);
+                    *p++ = '.';
+                    *p++ = '0' + used % 10;
+                    *p++ = '/';
+                    p = digits(p, total);
+                    *p++ = ' '; *p++ = 'G'; *p++ = 'B'; *p = 0;
+                }
+                unsigned x = margin + 19 * scale;
+                unsigned size = scale == 3 ? 2 : 1;
+                fill(context, x, y, temperature_right - x, 7 * scale, background);
+                draw_text(fill, context, x, y + 3, size, 0xffff, text);
+                surface->total_gb = total;
+                surface->used_tenths = used;
+            }
+            continue;
+        }
         if (first_draw || surface->values[usage_index] != usage) {
             const unsigned slot = 23 * scale;
             fill(context, usage_right - slot, y, slot, 7 * scale, background);
             draw_value(fill, context, usage_right, y, scale, usage,
-                       usage != MISSING_PERCENT, false);
+                       usage != MISSING_PERCENT, false, false);
             surface->values[usage_index] = usage;
         }
         if (row < 2) {
             const unsigned temp_index = usage_index + 1;
             const uint8_t temp = live ? state->readings[temp_index] : MISSING_TEMP;
-            if (first_draw || surface->values[temp_index] != temp) {
+            if (first_draw || surface->values[temp_index] != temp ||
+                ((surface->values[4] ^ alerts) & (1u << row))) {
                 const unsigned slot = 29 * scale;
                 fill(context, temperature_right - slot, y, slot, 7 * scale, background);
                 draw_value(fill, context, temperature_right, y, scale,
-                           decode_temperature(temp), temp != MISSING_TEMP, true);
+                           decode_temperature(temp), temp != MISSING_TEMP, true, alerts & (1u << row));
                 surface->values[temp_index] = temp;
             }
         }
     }
+    surface->values[4] = alerts;
     surface->initialized = true;
 }

@@ -179,9 +179,9 @@ public sealed class Rt100Screen : IDisposable
         SendKeyboardReport(Rt100System.EncodeDisplayClockReport(telemetry));
     }
 
-    public void ShowPatchedMetrics(byte cpuLoad, byte cpuTemp, byte gpuLoad, byte gpuTemp, byte ramLoad, bool idle)
+    public void ShowPatchedMetrics(byte cpuLoad, byte cpuTemp, byte gpuLoad, byte gpuTemp, byte alerts, bool idle)
     {
-        var report = Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, ramLoad);
+        var report = Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, alerts);
         // Usage only occupies days 1–13. Mark idle in the same frame.
         if (idle) report[11] += 14;
         SendKeyboardReport(report);
@@ -214,7 +214,7 @@ public sealed class Rt100Screen : IDisposable
         return response[2] <= 100 ? (int?)response[2] : null;
     }
 
-    public string ShowBatteryState(int? percentage, int? power)
+    public string ShowBatteryState(int? percentage, int? power, int usedTenths, int totalGB)
     {
         if (percentage < 0 || percentage > 100)
             throw new ArgumentOutOfRangeException("percentage");
@@ -228,8 +228,15 @@ public sealed class Rt100Screen : IDisposable
         Checksum(report);
         report[8] = (byte)(year >> 8);
         report[9] = (byte)(year & 255);
-        report[10] = 1;
-        report[11] = 1;
+        // Encode RAM in the unused calendar and time of the battery frame.
+        if (totalGB < 1 || totalGB > 335 || usedTenths < 0)
+            totalGB = usedTenths = 0;
+        usedTenths = Math.Min(usedTenths, totalGB * 10);
+        report[10] = (byte)(1 + totalGB / 28);
+        report[11] = (byte)(1 + totalGB % 28);
+        report[12] = (byte)(usedTenths / 3600);
+        report[13] = (byte)(usedTenths / 60 % 60);
+        report[14] = (byte)(usedTenths % 60);
         SendKeyboardReport(report);
         return state == 102 ? "CHARGING" : state == 101 ? "--" : state + "%";
     }
@@ -310,10 +317,10 @@ public static class Rt100System
     }
 
     internal static byte[] EncodeDisplayClockReport(byte cpuLoad, byte cpuTemp,
-                                                    byte gpuLoad, byte gpuTemp, byte ramLoad)
+                                                    byte gpuLoad, byte gpuTemp, byte alerts)
     {
         int thermal = TemperatureIndex(cpuTemp) * 167 + TemperatureIndex(gpuTemp);
-        int usage = (UsageIndex(cpuLoad) * 102 + UsageIndex(gpuLoad)) * 102 + UsageIndex(ramLoad);
+        int usage = (UsageIndex(cpuLoad) * 102 + UsageIndex(gpuLoad)) * 102 + UsageIndex(alerts);
         int year = 7000 + thermal / 12;
 
         // The patched display interprets a reserved calendar range as telemetry.

@@ -1,4 +1,6 @@
 param(
+    [ValidateRange(0,125)][int]$CpuRedAbove = 85,
+    [ValidateRange(0,125)][int]$GpuRedAbove = 80,
     [switch]$SendOnce,
     [switch]$NativeOnce,
     [switch]$NativeLive,
@@ -178,6 +180,7 @@ function Send-LiveMetrics($screen, $monitor) {
         $batteryLabel = '--'
         $lastReceiverBattery = $null
         $nextBattery = $earliestBattery = $nextLinkCheck = $canSend = 0.0
+        $usedTenths = $totalGB = 0
         $nextMetrics = 500.0
 
         $panelReplies = $panelChecks = 0
@@ -228,8 +231,13 @@ function Send-LiveMetrics($screen, $monitor) {
                     $gpuLoad = if ($gpu) { $gpu[0] } else { 255 }
                     $gpuTemp = if ($gpu) { $gpu[1] } else { 128 }
                     $ram = [Rt100System]::MemoryGiB()
-                    $ramLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
-                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad, $idle)
+                    $totalGB = [int][Math]::Round($ram[1])
+                    $usedTenths = [int][Math]::Round(10 * $ram[0])
+                    $alerts = 0
+                    if ($cpuByte -ne 128 -and $cpuTemp -gt $CpuRedAbove) { $alerts += 1 }
+                    if ($gpuTemp -gt $GpuRedAbove -and $gpuTemp -le 125) { $alerts += 2 }
+                    $nextBattery = $now
+                    $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $alerts, $idle)
                     $sent = $clock.Elapsed.TotalMilliseconds
                     $canSend = $sent + 200
                     $nextMetrics = $now + $period
@@ -239,7 +247,7 @@ function Send-LiveMetrics($screen, $monitor) {
                     if ($idle -or $lastReport -lt 0 -or $now - $lastReport -ge 2800) {
                         $cpuTempLabel = if ($cpuByte -eq 128) { '--' } else { "$cpuTemp$([char]0x00B0)C" }
                         $gpuLabel = if ($gpu) { "$gpuLoad% $gpuTemp$([char]0x00B0)C" } else { '--' }
-                        Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $ramLoad% | $mode | sample gap $gap ms"
+                        Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $($usedTenths / 10)/$totalGB GB | $mode | sample gap $gap ms"
                         $lastReport = $now
                     }
                 } elseif ($screen.IsReceiver -and $now -ge $nextLinkCheck -and $room -ge 450 -and $lastFresh -ge 0) {
@@ -256,7 +264,7 @@ function Send-LiveMetrics($screen, $monitor) {
                     $direct = $screen.ReadBatteryPercentage()
                     $power = $screen.BatteryPowerFlag
                     $lastReceiverBattery = $screen.ReceiverBattery
-                    $batteryLabel = $screen.ShowBatteryState($direct, $power)
+                    $batteryLabel = $screen.ShowBatteryState($direct, $power, $usedTenths, $totalGB)
                     $canSend = $clock.Elapsed.TotalMilliseconds + 200
                     $earliestBattery = $now + 2000
                     $nextBattery = $now + $(if ($batteryLabel -eq '--') { 3000 } else { 10000 })

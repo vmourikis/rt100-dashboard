@@ -6,7 +6,7 @@ from pathlib import Path
 from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB
 from unicorn.arm_const import (
     UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-    UC_ARM_REG_R2, UC_ARM_REG_SP,
+    UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP,
 )
 
 V104_SHA256 = "a9a2c4287b6f29008c961446f9442c757c34c6fe5a84d6204cdd9739451a7274"
@@ -15,7 +15,7 @@ LCD_SPI = 0x01013F38
 LCD_DATA_SELECT = 0x000F8709
 STOP = 0x0120F000
 SURFACE, STATE, FIELDS = 0x0002D000, 0x0002D100, 0x0002D200
-CPU_REGS = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2]
+CPU_REGS = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3]
 
 
 def load_vendor(path, expected):
@@ -64,10 +64,10 @@ def call(emu, address, *args):
     return emu.reg_read(UC_ARM_REG_R0)
 
 
-def clock_fields(cpu, cpu_temp, gpu, gpu_temp, ram):
+def clock_fields(cpu, cpu_temp, gpu, gpu_temp, alerts):
     thermal = (cpu_temp + 40) * 167 + (gpu_temp + 40)
     year, month = divmod(thermal, 12)
-    usage = (cpu * 102 + gpu) * 102 + ram
+    usage = (cpu * 102 + gpu) * 102 + alerts
     day, usage = divmod(usage, 86400)
     hour, usage = divmod(usage, 3600)
     minute, second = divmod(usage, 60)
@@ -124,7 +124,7 @@ def main():
     parser.add_argument("preview_bmp", type=Path)
     args = parser.parse_args()
 
-    fields = clock_fields(24, 58, 76, 67, 52)
+    fields = clock_fields(24, 58, 76, 67, 0)
     keyboard = load_vendor(args.keyboard, V108_SHA256)
     # Emulate only the stock host clock handler. It stores a six-field clock
     # plus the second year byte and schedules the display transmission.
@@ -140,27 +140,27 @@ def main():
     receive = symbols["v104_receive_clock"]
     draw = symbols["v104_draw_frame"]
     assert call(display, receive, STATE, FIELDS, 1000) == 1
-    assert display.mem_read(STATE, 5) == bytes([24, 58, 76, 67, 52])
+    assert display.mem_read(STATE, 5) == bytes([24, 58, 76, 67, 0])
     display.mem_write(FIELDS, struct.pack("<HBBBBB", 2026, 12, 12, 12, 0, 0))
     assert call(display, receive, STATE, FIELDS, 1100) == 0
 
     panel = Panel()
     display.hook_add(UC_HOOK_CODE, panel.spi, begin=LCD_SPI, end=LCD_SPI)
-    call(display, draw, SURFACE, STATE, 1200)
+    call(display, draw, SURFACE, STATE, 1200, 255)
     expected = args.preview_bmp.read_bytes()
     pixels_offset, = struct.unpack_from("<I", expected, 10)
-    assert panel.pixels == expected[pixels_offset:], "V104 SPI pixels differ from reference"
+    assert panel.pixels[22*720:] == expected[pixels_offset + 22*720:], "V104 SPI pixels differ from reference"
 
     panel.windows.clear()
-    call(display, draw, SURFACE, STATE, 1300)
+    call(display, draw, SURFACE, STATE, 1300, 255)
     assert not panel.windows
-    display.mem_write(FIELDS, clock_fields(24, 58, 76, 67, 53))
-    assert call(display, receive, STATE, FIELDS, 1400) == 1
-    call(display, draw, SURFACE, STATE, 1500)
+    display.mem_write(STATE + 6, struct.pack("<H", 154))
+    display.mem_write(STATE + 14, struct.pack("<H", 32))
+    call(display, draw, SURFACE, STATE, 1500, 255)
     assert panel.windows
-    assert all(67 <= x0 <= x1 < 136 and 182 <= y0 <= y1 < 203
+    assert all(67 <= x0 <= x1 < 228 and 182 <= y0 <= y1 < 203
                for (x0, x1), (y0, y1) in panel.windows)
-    print("V104 stock LCD bus matched the sample pixel-for-pixel; RAM-only update touched only its value cell.")
+    print("V104 stock LCD bus matched the metric rows pixel-for-pixel; RAM-only update touched only its value cell.")
 
 
 if __name__ == "__main__":

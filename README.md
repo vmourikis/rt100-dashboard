@@ -8,15 +8,19 @@ Turn the original RT100 mini screen into a Windows system monitor. See **CPU and
 |:---:|:---:|:---:|
 | ![RT100 dashboard showing 67% battery](docs/screenshots/battery.png) | ![RT100 dashboard showing a yellow lightning bolt and CHARGING](docs/screenshots/charging.png) | ![RT100 dashboard showing 100% battery](docs/screenshots/full.png) |
 
-Captured at 240 Ã— 240 pixels in the V104 firmware emulator with the same sample PC readings in all three states.
+Captured at 240 Ã— 240 pixels in the V104 firmware emulator using sample readings. The charging example shows the GPU warning at 84°C.
+
+**RAM** shows used and total memory, for example `15.4/32 GB`. Windows reports binary gigabytes (GiB). The dashboard rounds usable capacity to the nearest whole GiB and supports totals from 1 to 335 GiB.
+
+**Temperature colors** turn red above 80°C for the GPU and above 85°C for the CPU. These are adjustable visual reminders. Check your model's specifications for its actual limits. To customize them, edit the defaults for `$GpuRedAbove` and `$CpuRedAbove` at the top of `windows/RT100-Dashboard.ps1` and restart the feed.
 
 ## Start here
 
 | What's on your screen? | Where to start |
 |---|---|
 | Original Epomaker clock or GIF | Follow [steps 1â€“4](#1-check-compatibility). The first installation includes a display firmware update. |
-| This dashboard already shows the idle leaf | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
-| Upgrading from a dashboard without the leaf | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
+| This dashboard already shows RAM in GB | On a new PC, [set up Windows](#2-set-up-windows), then [start the dashboard](#4-start-the-dashboard). Skip the firmware update. |
+| Upgrading from any dashboard showing RAM as a percentage | Install the matching [display update](#3-install-the-display-firmware) before starting the new Windows feed. |
 | Dashboard works, but you want it to start automatically | Go straight to [Start at sign-in](#start-at-sign-in). |
 | Dashes, missing readings, or a frozen screen | See [Troubleshooting](#troubleshooting). |
 
@@ -109,7 +113,7 @@ python v104/build_candidate.py firmwareOledFile.bin candidate.elf patched-displa
 Check that the tests passed and the final hash matches this value exactly.
 
 ```text
-96DB872754D21FA264BE2E899FF64EF8F53AE798F2169C4A387632652B01524B
+E61E5A51C71ADDAA3958FB765E8C7BCC42FF5B8A02338E105D874F1FF5704E95
 ```
 
 ### D. Transfer the verified display file
@@ -171,7 +175,7 @@ The leaf travels with the sensor readings. The screen skips drawing unchanged ce
 | **BAT 100%** | On external power, the keyboard explicitly reported full. On battery power, its estimate is 100%. |
 | **BAT --** | No valid reading. The feed retries after three seconds. |
 
-Wired V108 can keep reporting external power even when full. In that case **CHARGING** stays visible. The full-charge transition has been tested in the emulator. Windows checks power about every ten seconds and when the receiver's percentage changes.
+Wired V108 can keep reporting external power even when full. In that case **CHARGING** stays visible. The full-charge transition has been tested in the emulator. Windows checks power every five seconds during use, every ten seconds while idle, and when the receiver's percentage changes.
 
 ## Troubleshooting
 

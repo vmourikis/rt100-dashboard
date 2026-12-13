@@ -72,10 +72,10 @@ def main():
     panel = Panel()
     display.hook_add(UC_HOOK_CODE, panel.spi, begin=LCD_SPI, end=LCD_SPI)
 
-    frame = relay(keyboard, clock_fields(24, 58, 76, 67, 52))
+    frame = relay(keyboard, clock_fields(24, 58, 76, 67, 0))
     display.mem_write(UART_BUFFER, frame)
     call(display, 0x01011FFE)
-    assert display.mem_read(PATCH_STATE, 5) == bytes([24, 58, 76, 67, 52])
+    assert display.mem_read(PATCH_STATE, 5) == bytes([24, 58, 76, 67, 0])
     call(display, symbols["v104_tick"])
     expected = args.reference.read_bytes()
     offset, = struct.unpack_from("<I", expected, 10)
@@ -87,16 +87,26 @@ def main():
     panel.windows.clear()
     call(display, symbols["v104_tick"])
     assert not panel.windows
-    display.mem_write(UART_BUFFER, relay(keyboard, clock_fields(24, 58, 76, 67, 53)))
+    display.mem_write(UART_BUFFER, relay(keyboard, struct.pack("<HBBBBB", 9601, 2, 5, 0, 2, 34)))
     call(display, 0x01011FFE)
     call(display, symbols["v104_tick"])
-    assert panel.windows and all(67 <= x0 <= x1 < 136 and 182 <= y0 <= y1 < 203
+    assert panel.windows and all(67 <= x0 <= x1 < 228 and 182 <= y0 <= y1 < 203
                                  for (x0, x1), (y0, y1) in panel.windows)
 
     panel.windows.clear()
+    normal = bytes(panel.pixels)
+    for flags in (1, 2, 3, 0):
+        display.mem_write(UART_BUFFER, relay(keyboard, clock_fields(24, 58, 76, 67, flags)))
+        call(display, 0x01011FFE)
+        call(display, symbols["v104_tick"])
+        for y, bit in ((34, 1), (108, 2)):
+            row = panel.pixels[y*720:(y+21)*720]
+            assert any(row[i:i+3] == bytes((0,0,255)) for i in range(0,len(row),3)) == bool(flags & bit)
+    assert normal == bytes(panel.pixels)
+    panel.windows.clear()
     before_battery = bytes(panel.pixels)
     for level in (33, 102, 100, 101, 102, 72):
-        frame = relay(keyboard, struct.pack("<HBBBBB", 9500 + level, 1, 1, 0, 0, 0))
+        frame = relay(keyboard, struct.pack("<HBBBBB", 9500 + level, 2, 5, 0, 2, 34))
         display.mem_write(UART_BUFFER, frame)
         call(display, 0x01011FFE)
         call(display, symbols["v104_tick"])
@@ -110,7 +120,7 @@ def main():
 
     active = bytes(panel.pixels)
     for idle in (True, False):
-        fields = bytearray(clock_fields(24, 58, 76, 67, 53))
+        fields = bytearray(clock_fields(24, 58, 76, 67, 0))
         if idle:
             fields[3] += 14
         display.mem_write(UART_BUFFER, relay(keyboard, bytes(fields)))
