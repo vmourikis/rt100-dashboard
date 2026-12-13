@@ -23,9 +23,13 @@ if (!$SensorLibrary) {
     $SensorLibrary = Join-Path (Split-Path $PSScriptRoot -Parent) 'work\LibreHardwareMonitor\LibreHardwareMonitorLib.dll'
 }
 
-function Open-WiredScreen {
-    $collections = pnputil /enum-devices /connected /class HIDClass |
-        Select-String 'HID\\VID_3151&PID_4015&MI_(?:01&Col05|02)\\\S+'
+function Open-RT100Screen([switch]$AllowReceiver) {
+    $devices = pnputil /enum-devices /connected /class HIDClass
+    $collections = @()
+    if ($AllowReceiver) {
+        $collections += @($devices | Select-String 'HID\\VID_3151&PID_4011&MI_02\\\S+')
+    }
+    $collections += @($devices | Select-String 'HID\\VID_3151&PID_4015&MI_(?:01&Col05|02)\\\S+')
     $lastError = $null
     foreach ($collection in $collections) {
         $id = $collection.Matches[0].Value
@@ -44,7 +48,7 @@ function Open-WiredScreen {
         } catch { $lastError = $_.Exception.Message }
         finally { if ($candidate) { $candidate.Dispose() } }
     }
-    throw "Could not open the wired RT100 display interface. $lastError"
+    throw "Could not open the RT100 display interface. $lastError"
 }
 
 function Draw-Text($graphics, $text, $x, $y, $size, $color) {
@@ -159,7 +163,9 @@ function Send-LiveMetrics($screen, $monitor) {
     $nvidia = [Rt100Nvidia]::TryOpen()
     try {
         $gpuSource = if ($nvidia) { 'NVML' } else { 'nvidia-smi' }
-        Write-Status "Live metrics started with $gpuSource. CPU updates every half second using a one-second average."
+        $transport = if ($screen.IsReceiver) { '2.4 GHz receiver' } else { 'wired USB' }
+        $interval = if ($screen.IsReceiver) { 150 } else { 100 }
+        Write-Status "Live metrics started with $gpuSource over $transport. CPU updates use a one-second average."
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previousCpu = [Rt100System]::CpuTimes()
         $windowStart = $previousCpu
@@ -177,7 +183,7 @@ function Send-LiveMetrics($screen, $monitor) {
 
         while (!$StopFile -or !(Test-Path -LiteralPath $StopFile)) {
             $started = $clock.Elapsed.TotalMilliseconds
-            $nextSample = $started + 100
+            $nextSample = $started + $interval
             if ($started -ge $nextCpu) {
                 $cpu = [Rt100System]::CpuTimes()
                 $elapsed = $cpu[1] - $windowStart[1]
@@ -218,7 +224,7 @@ function Send-LiveMetrics($screen, $monitor) {
                 $screen.ShowPatchedBattery($battery)
                 $nextBattery = $clock.Elapsed.TotalMilliseconds + 15000
                 # The two kinds of clock reports share one keyboard transmit buffer.
-                $nextSample = $clock.Elapsed.TotalMilliseconds + 50
+                $nextSample = $clock.Elapsed.TotalMilliseconds + $interval
             } elseif ($cpuLoad -ne 255 -and ($frame -ne $lastFrame -or $started - $lastSend -ge 1000)) {
                 $screen.ShowPatchedMetrics($cpuLoad, $cpuByte, $gpuLoad, $gpuTemp, $ramLoad)
                 $lastFrame = $frame
@@ -286,13 +292,13 @@ try {
         } catch { Write-Warning "CPU temperature is unavailable: $($_.Exception.Message)" }
     }
     if ($PatchedLive) {
-        $screen = Open-WiredScreen
+        $screen = Open-RT100Screen -AllowReceiver
         try { Send-LiveMetrics $screen $monitor }
         finally { $screen.Dispose() }
         return
     }
     if ($NativeOnce -or $NativeLive) {
-        $screen = Open-WiredScreen
+        $screen = Open-RT100Screen
         try {
             $lastReading = $null
             do {
@@ -332,7 +338,7 @@ try {
     $screen = $null
     try {
         if ($PreviewPath) { $bitmap.Save($PreviewPath, [Drawing.Imaging.ImageFormat]::Png) }
-        if (!$PreviewOnly) { $screen = Open-WiredScreen; Send-Dashboard $screen $bitmap }
+        if (!$PreviewOnly) { $screen = Open-RT100Screen; Send-Dashboard $screen $bitmap }
         Write-Status ('CPU {0:0}% {1} | GPU {2}% {3} | RAM {4:0.0}/{5:0.0} GB' -f
             $metrics.CpuLoad,$metrics.CpuTemperature,$metrics.GpuLoad,$metrics.GpuTemperature,$metrics.RamUsed,$metrics.RamTotal)
     } finally {

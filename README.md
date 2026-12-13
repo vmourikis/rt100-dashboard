@@ -1,14 +1,18 @@
 # Epomaker RT100 live dashboard
 
-A Windows telemetry feed and a custom application for the original detachable RT100 mini screen. The panel draws the keyboard battery percentage, CPU usage and package temperature, NVIDIA GPU usage and temperature, and RAM usage. The layout is rendered on the display and the PC sends small numeric updates. The Windows feed reads the keyboard battery over wired USB every 15 seconds.
+A Windows telemetry feed and a custom application for the original detachable RT100 mini screen. The panel draws the keyboard battery percentage, CPU usage and package temperature, NVIDIA GPU usage and temperature, and RAM usage. The layout is rendered on the display and the PC sends small numeric updates.
 
 Tested on wired RT100 device ID **1379** with keyboard firmware **V108** and display firmware **V104**. The display accepted the update and verified the transfer. Typing was tested while readings updated. Firmware installation can make the detachable screen unusable. The updater is specific to the tested keyboard and display versions and uses the display-controller update route through the normal USB application.
 
 ## Windows telemetry
 
-The feed samples GPU and RAM approximately every 100 ms using NVML when available. CPU usage spans two half-second intervals, and CPU package temperature uses the last two samples. The display receives changed readings and a periodic refresh. A zero battery reading with wired status 1 appears as `--` because that combination can also indicate missing data.
+For live battery reporting, leave the USB charging cable connected, plug in the paired 2.4 GHz receiver and set the keyboard switch to ON in 2.4 GHz mode. The feed checks the receiver link and keyboard ID before sending metrics. It reads the receiver's keyboard battery percentage every 15 seconds. The tested receiver has USB ID `3151:4011`.
 
-- Use Windows PowerShell, the NVIDIA driver with `nvidia-smi` on PATH, and a wired USB connection.
+The feed falls back to wired USB with the switch OFF. Wired V108 can retain the previous battery percentage. An ambiguous wired zero appears as `--`. Firmware installation always requires wired mode.
+
+The feed samples GPU and RAM approximately every 150 ms over the receiver and 100 ms over USB using NVML when available. CPU usage spans two sampling intervals of about half a second each, and CPU package temperature uses the last two samples. The display receives changed readings and a periodic refresh.
+
+- Use Windows PowerShell and the NVIDIA driver with `nvidia-smi` on PATH.
 - For CPU package temperature, install [PawnIO](https://pawnio.eu/) and put the files from the Windows [LibreHardwareMonitor release](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) in `work/LibreHardwareMonitor`. The process needs administrator access to the sensor. An unavailable CPU sensor appears as dashes.
 - Once the display firmware is installed, double-click `windows/Start RT100 Dashboard.cmd` to start the live feed. Use `windows/Stop RT100 Dashboard.cmd` to stop it.
 - To start at sign-in, run `windows/Install RT100 Startup.ps1` from administrator Windows PowerShell. It registers **RT100 Dashboard** for the current Windows user. Use Task Scheduler to disable the trigger.

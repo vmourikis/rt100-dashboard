@@ -25,9 +25,11 @@ public sealed class Rt100Screen : IDisposable
     public ushort UsagePage { get; private set; }
     public ushort Usage { get; private set; }
     public ushort FeatureLength { get; private set; }
+    public bool IsReceiver { get; private set; }
 
     public Rt100Screen(string path)
     {
+        IsReceiver = path.IndexOf("vid_3151&pid_4011&mi_02#", StringComparison.OrdinalIgnoreCase) >= 0;
         handle = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (handle.IsInvalid) throw new Win32Exception();
         try
@@ -71,14 +73,59 @@ public sealed class Rt100Screen : IDisposable
         packet[7] = (byte)(255 - (sum & 255));
     }
 
+    void ReceiverCommand(byte opcode, byte target)
+    {
+        var packet = new byte[64];
+        packet[0] = opcode;
+        packet[1] = target;
+        Checksum(packet);
+        Send(packet);
+    }
+
+    byte[] ReceiverStatus(bool waitForReply)
+    {
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            ReceiverCommand(0xF7, 0);
+            Thread.Sleep(30);
+            byte[] status = Read();
+            // Windows places the report ID before the receiver status bytes.
+            // This receiver can leave the prior command checksum at offset 8.
+            bool online = status[1] <= 1 && status[4] == 0 &&
+                (status[7] == 1 || status[7] == 3) && status[8] != 1 && status[9] == 0;
+            if (online && status[waitForReply ? 1 : 6] == 1) return status;
+            if (attempt == 5)
+                throw new TimeoutException("Receiver status " + BitConverter.ToString(status, 1, 9));
+            Thread.Sleep(50);
+        }
+        throw new TimeoutException("The RT100 receiver did not become ready.");
+    }
+
+    void SendKeyboardReport(byte[] packet)
+    {
+        if (IsReceiver)
+        {
+            ReceiverStatus(false);
+            ReceiverCommand(0xF6, 10);
+        }
+        Send(packet);
+    }
+
     public uint Identify()
     {
         var packet = new byte[64];
         packet[0] = 0x8F;
         Checksum(packet);
-        Send(packet);
+        SendKeyboardReport(packet);
         Thread.Sleep(100);
+        if (IsReceiver)
+        {
+            ReceiverStatus(true);
+            ReceiverCommand(0xFC, 0);
+            Thread.Sleep(10);
+        }
         var reply = Read();
+        if (IsReceiver) Thread.Sleep(100);
         if (reply[1] != 0x8F) throw new InvalidOperationException("The keyboard did not return an identification reply.");
         return BitConverter.ToUInt32(reply, 2);
     }
@@ -101,16 +148,21 @@ public sealed class Rt100Screen : IDisposable
 
     public void ShowPatchedMetrics(byte[] telemetry)
     {
-        Send(Rt100System.EncodeDisplayClockReport(telemetry));
+        SendKeyboardReport(Rt100System.EncodeDisplayClockReport(telemetry));
     }
 
     public void ShowPatchedMetrics(byte cpuLoad, byte cpuTemp, byte gpuLoad, byte gpuTemp, byte ramLoad)
     {
-        Send(Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, ramLoad));
+        SendKeyboardReport(Rt100System.EncodeDisplayClockReport(cpuLoad, cpuTemp, gpuLoad, gpuTemp, ramLoad));
     }
 
     public int? ReadBatteryPercentage()
     {
+        if (IsReceiver)
+        {
+            int battery = ReceiverStatus(false)[2];
+            return battery <= 100 ? (int?)battery : null;
+        }
         var request = new byte[64];
         request[0] = 0x83;
         Checksum(request);
@@ -136,7 +188,7 @@ public sealed class Rt100Screen : IDisposable
         report[9] = (byte)(year & 255);
         report[10] = 1;
         report[11] = 1;
-        Send(report);
+        SendKeyboardReport(report);
     }
 
     // Image format documented by epomaker-controller, with a leading report ID added by Send.
