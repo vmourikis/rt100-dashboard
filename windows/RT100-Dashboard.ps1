@@ -234,12 +234,22 @@ function Send-LiveMetrics($screen, $monitor) {
             $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
                 $screen.ReceiverBattery -ne $lastReceiverBattery
             if ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
-                $battery = $screen.ReadBatteryPercentage()
-                $screen.ShowPatchedBattery($battery)
+                $direct = $screen.ReadBatteryPercentage()
+                $power = $screen.BatteryPowerFlag
+                # ShowPatchedBattery polls the receiver again before sending.
+                # Keep the sample that was paired with the keyboard reply.
                 $lastReceiverBattery = $screen.ReceiverBattery
+                $battery = $direct
+                $source = 'keyboard'
+                if ($screen.IsReceiver -and $power -in 1,2 -and
+                    $lastReceiverBattery -gt 0 -and $lastReceiverBattery -le 100) {
+                    $battery = $lastReceiverBattery
+                    $source = 'receiver'
+                }
+                $screen.ShowPatchedBattery($battery)
                 $earliestBattery = $clock.Elapsed.TotalMilliseconds + 2000
                 if ($screen.IsReceiver -and $null -ne $battery) {
-                    Write-Status "Receiver battery poll $battery% | receiver=$lastReceiverBattery | power=$($screen.BatteryPowerFlag) | submitted (display unconfirmed)"
+                    Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | source=$source | submitted=$battery% (display unconfirmed)"
                 }
                 $retryBattery = $screen.IsReceiver -and $null -eq $battery
                 if ($retryBattery) { Write-Status "Receiver battery unavailable, retrying in 5 seconds" }

@@ -6,7 +6,9 @@ Tested on wired RT100 device ID **1379** with keyboard firmware **V108** and dis
 
 ## Windows telemetry
 
-Plug in the paired 2.4 GHz receiver and set the keyboard switch to ON in 2.4 GHz mode. The USB charging cable is optional. The feed checks the receiver link and keyboard ID before sending metrics. It asks the keyboard for its battery estimate through the receiver about every 15 seconds. A powered zero after startup appears as `--` and triggers a retry after five seconds. The tested receiver has USB ID `3151:4011`.
+Plug in the paired 2.4 GHz receiver and set the keyboard switch to ON in 2.4 GHz mode. The USB charging cable is optional. The feed checks the receiver link and keyboard ID before sending metrics. The tested receiver has USB ID `3151:4011`.
+
+The feed checks the keyboard's power state about every 15 seconds and when the receiver percentage changes. On external power it uses the receiver estimate (1–100%). On battery power it uses the direct keyboard reply. If the receiver estimate is unavailable or zero while powered, it falls back to the keyboard. An unknown value appears as `--` and triggers a retry after five seconds. The two estimates can differ, so plugging or unplugging can cause a jump.
 
 The keyboard can report 100% across a range of sensor readings. If all PC fields show dashes while BAT stays visible, the screen may have stopped receiving messages. Windows cannot confirm delivery to the panel. If typing and restarting the feed do not restore readings, unplug the charging cable, switch OFF for ten seconds, then switch ON again.
 
