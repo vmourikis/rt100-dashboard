@@ -188,6 +188,8 @@ function Send-LiveMetrics($screen, $monitor) {
         $lastFrame = -1L
         $lastSend = -1000.0
         $nextRadioSend = 0.0
+        $nextLinkCheck = 0.0
+        $panelReplies = $panelChecks = 0
         $reportStart = 0.0
         $samples = $reports = 0
 
@@ -235,7 +237,19 @@ function Send-LiveMetrics($screen, $monitor) {
             $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
                 $screen.ReceiverBattery -ne $lastReceiverBattery
             if ($screen.IsReceiver -and $started -lt $nextRadioSend) {
-                # Keep sampling sensors between radio transmissions.
+                # Check the panel in an unused half-second slot. Leave
+                # room on either side for radio and UART replies.
+                if ($started -ge $nextLinkCheck -and $nextRadioSend - $started -ge 300) {
+                    $panelChecks++
+                    if ($screen.CheckPanelLink()) {
+                        $panelReplies++
+                        if ($panelChecks -eq 1) { Write-Status 'V104 panel replied over 2.4 GHz' }
+                    } else {
+                        Write-Status 'No valid V104 reply. Retrying at the next link check.'
+                    }
+                    $nextLinkCheck = $started + 3000
+                    $nextSample = [Math]::Max($nextSample, $clock.Elapsed.TotalMilliseconds + 200)
+                }
             } elseif ($started -ge $nextBattery -or ($changed -and $started -ge $earliestBattery)) {
                 $direct = $screen.ReadBatteryPercentage()
                 $power = $screen.BatteryPowerFlag
@@ -253,7 +267,7 @@ function Send-LiveMetrics($screen, $monitor) {
                 $nextRadioSend = $started + 1000
                 $earliestBattery = $clock.Elapsed.TotalMilliseconds + 2000
                 if ($screen.IsReceiver -and $null -ne $battery) {
-                    Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | source=$source | submitted=$battery% (display unconfirmed)"
+                    Write-Status "Battery keyboard=$direct | receiver=$lastReceiverBattery | power=$power | source=$source | submitted=$battery% (display unconfirmed) | V104 replies=$panelReplies/$panelChecks"
                 }
                 $retryBattery = $screen.IsReceiver -and $null -eq $battery
                 if ($retryBattery) { Write-Status "Receiver battery unavailable, retrying in 5 seconds" }

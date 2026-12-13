@@ -10,7 +10,9 @@ Plug in the paired 2.4 GHz receiver and set the keyboard switch to ON in 2.4 GHz
 
 The feed checks the keyboard's power state about every 15 seconds and when the receiver percentage changes. On external power it uses the receiver estimate (1–100%). On battery power it uses the direct keyboard reply. If the receiver estimate is unavailable or zero while powered, it falls back to the keyboard. An unknown value appears as `--` and triggers a retry after five seconds. The two estimates can differ, so plugging or unplugging can cause a jump.
 
-The keyboard can report 100% across a range of sensor readings. If all PC fields show dashes while BAT stays visible, the screen may have stopped receiving messages. Windows cannot confirm delivery to the panel. If typing and restarting the feed do not restore readings, unplug the charging cable, switch OFF for ten seconds, then switch ON again.
+The keyboard can report 100% across a range of sensor readings. If all PC fields show dashes while BAT stays visible, the screen has stopped receiving fresh metrics. BAT can retain its previous value.
+
+On the paired receiver, the Windows feed reads the V104 panel revision about every three seconds between regular updates. This read uses a separate path that releases a stuck pending clock report in the V108 emulator. The log shows successful V104 replies and total attempts for each session. A reply confirms the panel link, but Windows cannot see the pixels. No firmware update is needed to add these checks to an existing V104 dashboard.
 
 The feed falls back to wired USB with the switch OFF. Wired V108 can retain the previous battery percentage. An ambiguous wired zero appears as `--`. Firmware installation always requires wired mode.
 
@@ -36,6 +38,7 @@ zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -c v104/division.S -o div
 zig cc -target thumb-freestanding-eabi -mcpu=cortex_m0 -c v104/clock_hook.S -o clock_hook.o
 zig ld.lld -T v104/patch.ld --no-undefined dashboard.o adapter.o runtime.o division.o clock_hook.o -o candidate.elf
 python v104/test_candidate.py DISPLAY.bin KEYBOARD.bin candidate.elf preview.bmp
+python v104/test_radio_recovery.py KEYBOARD.bin DISPLAY.bin
 python v104/build_candidate.py DISPLAY.bin candidate.elf patched-display.bin
 ```
 

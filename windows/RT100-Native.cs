@@ -154,6 +154,26 @@ public sealed class Rt100Screen : IDisposable
         }
     }
 
+    // The V108 radio clock path can leave a pending flag without an
+    // outgoing packet. Reading the panel revision uses a separate queue
+    // (UART 55 02 00 27 29). A completed transmission releases that flag.
+    // This verifies the panel link, not the contents of the LCD.
+    public bool CheckPanelLink()
+    {
+        if (!IsReceiver) return false;
+        var request = new byte[64];
+        request[0] = 0xAD;
+        Checksum(request);
+        SendKeyboardReport(request);
+        Thread.Sleep(100);
+        try { ReceiverStatus(true); }
+        catch (TimeoutException) { return false; }
+        ReceiverCommand(0xFC, 0);
+        Thread.Sleep(30);
+        var reply = Read();
+        return reply[1] == 0xAD && reply[2] == 4 && reply[3] == 1;
+    }
+
     public void ShowPatchedMetrics(byte[] telemetry)
     {
         SendKeyboardReport(Rt100System.EncodeDisplayClockReport(telemetry));
