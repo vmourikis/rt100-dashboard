@@ -382,14 +382,76 @@ public static class Rt100System
     }
 }
 
-public sealed class Rt100Nvidia : IDisposable
+// PDH groups GPU Engine instances by process. Sum each physical engine
+// across processes before choosing the busiest engine (Task Manager).
+public sealed class Rt100GpuUsage : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
-    struct Utilization
+    struct Item { public IntPtr Name; public uint Status; public double Value; }
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    static extern uint PdhOpenQuery(string source, IntPtr data, out IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    static extern uint PdhAddEnglishCounter(IntPtr query, string path, IntPtr data, out IntPtr counter);
+    [DllImport("pdh.dll")]
+    static extern uint PdhCollectQueryData(IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    static extern uint PdhGetFormattedCounterArray(IntPtr counter, uint format,
+        ref uint size, out uint count, IntPtr buffer);
+    [DllImport("pdh.dll")]
+    static extern uint PdhCloseQuery(IntPtr query);
+
+    IntPtr query, counter;
+    public void Prime()
     {
-        public uint Gpu, Memory;
+        if (query == IntPtr.Zero) {
+            if (PdhOpenQuery(null, IntPtr.Zero, out query) != 0) return;
+            if (PdhAddEnglishCounter(query, @"\GPU Engine(*)\Utilization Percentage",
+                                     IntPtr.Zero, out counter) != 0) { Dispose(); return; }
+        }
+        if (PdhCollectQueryData(query) != 0) Dispose();
     }
 
+    // 255 is the panel's missing-usage marker.
+    public int Read()
+    {
+        if (query == IntPtr.Zero || PdhCollectQueryData(query) != 0) return 255;
+        const uint asDouble = 0x200, moreData = 0x800007D2;
+        uint size = 0, count;
+        if (PdhGetFormattedCounterArray(counter, asDouble, ref size, out count, IntPtr.Zero)
+            != moreData || size == 0) return 255;
+        IntPtr buffer = Marshal.AllocHGlobal(checked((int)size));
+        try {
+            if (PdhGetFormattedCounterArray(counter, asDouble, ref size, out count, buffer) != 0)
+                return 255;
+            var totals = new System.Collections.Generic.Dictionary<string,double>();
+            int stride = Marshal.SizeOf(typeof(Item));
+            double peak = 0;
+            for (int i = 0; i < count; i++) {
+                Item item = (Item)Marshal.PtrToStructure(IntPtr.Add(buffer, i * stride), typeof(Item));
+                if (item.Status > 1 || !(item.Value >= 0)) continue;
+                string name = Marshal.PtrToStringUni(item.Name);
+                int start = name.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
+                if (start < 0) continue;
+                string engine = name.Substring(start).Split('#')[0];
+                double sum;
+                totals.TryGetValue(engine, out sum);
+                totals[engine] = sum + item.Value;
+                peak = Math.Max(peak, totals[engine]);
+            }
+            return totals.Count == 0 ? 255 : (int)Math.Round(Math.Min(100, peak));
+        } finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    public void Dispose()
+    {
+        if (query != IntPtr.Zero) PdhCloseQuery(query);
+        query = IntPtr.Zero;
+    }
+}
+
+public sealed class Rt100Nvidia : IDisposable
+{
     [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern int nvmlInit_v2();
@@ -401,10 +463,6 @@ public sealed class Rt100Nvidia : IDisposable
     [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
-
-    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out Utilization utilization);
 
     [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -436,14 +494,12 @@ public sealed class Rt100Nvidia : IDisposable
         catch (EntryPointNotFoundException) { return null; }
     }
 
-    public int[] Read()
+    public int? Read()
     {
-        Utilization utilization;
         uint temperature;
-        if (nvmlDeviceGetUtilizationRates(device, out utilization) != 0 ||
-            nvmlDeviceGetTemperature(device, 0, out temperature) != 0 ||
-            utilization.Gpu > 100 || temperature > 125) return null;
-        return new[] { (int)utilization.Gpu, (int)temperature };
+        if (nvmlDeviceGetTemperature(device, 0, out temperature) != 0 ||
+            temperature > 125) return null;
+        return (int)temperature;
     }
 
     public void Dispose()

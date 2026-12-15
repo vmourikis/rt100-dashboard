@@ -141,9 +141,10 @@ function Read-Cpu($monitor) {
 }
 
 function Read-NvidiaCli {
-    $gpu = & nvidia-smi --id=0 --query-gpu=temperature.gpu,utilization.gpu --format=csv,noheader,nounits
-    if ($LASTEXITCODE -eq 0 -and $gpu -match '^\s*(\d+)\s*,\s*(\d+)\s*$') {
-        return [int]$Matches[2], [int]$Matches[1]
+    if (!(Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return }
+    $gpu = & nvidia-smi --id=0 --query-gpu=temperature.gpu --format=csv,noheader,nounits
+    if ($LASTEXITCODE -eq 0 -and $gpu -match '^\s*(\d+)\s*$') {
+        return [int]$Matches[1]
     }
 }
 
@@ -153,15 +154,21 @@ function Read-Metrics($monitor) {
     $cpuTemperature = '--'
     if ($null -ne $cpu.Temperature) { $cpuTemperature = '{0}{1}C' -f $cpu.Temperature,$degree }
     $ram = [Rt100System]::MemoryGiB()
-    $gpu = Read-NvidiaCli
-    if (!$gpu) {
-        throw 'NVIDIA did not return GPU temperature and usage.'
+    $engines = [Rt100GpuUsage]::new()
+    try {
+        $engines.Prime()
+        $gpu = Read-NvidiaCli
+        Start-Sleep -Seconds 1
+        $usage = $engines.Read()
+    } finally { $engines.Dispose() }
+    if ($null -eq $gpu -or $usage -eq 255) {
+        throw 'Check Windows GPU Engine counters and NVIDIA temperature access.'
     }
     [pscustomobject]@{
         CpuLoad = $cpu.Load
         CpuTemperature = $cpuTemperature
-        GpuLoad = $gpu[0]
-        GpuTemperature = '{0}{1}C' -f $gpu[1],$degree
+        GpuLoad = $usage
+        GpuTemperature = '{0}{1}C' -f $gpu,$degree
         RamLoad = [int][Math]::Round(100 * $ram[0] / $ram[1])
         RamUsed = [Math]::Round($ram[0], 1)
         RamTotal = [Math]::Round($ram[1], 1)
@@ -170,10 +177,12 @@ function Read-Metrics($monitor) {
 
 function Send-LiveMetrics($screen, $monitor) {
     $nvidia = [Rt100Nvidia]::TryOpen()
+    $engines = [Rt100GpuUsage]::new()
+    $primed = $false
     try {
         $gpuSource = if ($nvidia) { 'NVML' } else { 'nvidia-smi' }
         $transport = if ($screen.IsReceiver) { '2.4 GHz receiver' } else { 'wired USB' }
-        Write-Status "Live metrics started with $gpuSource over $transport. Active 5s, idle 10s after 120s."
+        Write-Status "Live metrics started with Windows GPU Engine usage and $gpuSource temperature over $transport. Active 5s, idle 10s after 120s."
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previousCpu = [Rt100System]::CpuTimes()
         $previousTemp = $null
@@ -181,7 +190,7 @@ function Send-LiveMetrics($screen, $monitor) {
         $lastReceiverBattery = $null
         $nextBattery = $earliestBattery = $nextLinkCheck = $canSend = 0.0
         $usedTenths = $totalGB = 0
-        $nextMetrics = 500.0
+        $nextMetrics = 1000.0
 
         $panelReplies = $panelChecks = 0
         $idle = $null
@@ -210,6 +219,11 @@ function Send-LiveMetrics($screen, $monitor) {
             # catch up missed periods with a burst after sleep or radio delays.
             $nextFrame = $nextMetrics
             $room = $nextFrame - $now
+            # Sample only the last second of each refresh, without blocking radio checks.
+            if (!$primed -and $room -le 1000 -and $room -gt 0) {
+                $engines.Prime()
+                $primed = $true
+            }
             $changed = $screen.IsReceiver -and $null -ne $screen.ReceiverBattery -and
                 $screen.ReceiverBattery -ne $lastReceiverBattery
             if ($now -ge $canSend) {
@@ -228,8 +242,9 @@ function Send-LiveMetrics($screen, $monitor) {
                     $previousTemp = $currentTemp
                     $cpuByte = if ($null -ne $cpuTemp -and $cpuTemp -ge -40 -and $cpuTemp -le 125) { $cpuTemp -band 255 } else { 128 }
                     $gpu = if ($nvidia) { $nvidia.Read() } else { Read-NvidiaCli }
-                    $gpuLoad = if ($gpu) { $gpu[0] } else { 255 }
-                    $gpuTemp = if ($gpu) { $gpu[1] } else { 128 }
+                    $gpuLoad = $engines.Read()
+                    $primed = $false
+                    $gpuTemp = if ($null -ne $gpu) { $gpu } else { 128 }
                     $ram = [Rt100System]::MemoryGiB()
                     $totalGB = [int][Math]::Round($ram[1])
                     $usedTenths = [int][Math]::Round(10 * $ram[0])
@@ -246,7 +261,8 @@ function Send-LiveMetrics($screen, $monitor) {
                     $lastFresh = $now
                     if ($idle -or $lastReport -lt 0 -or $now - $lastReport -ge 2800) {
                         $cpuTempLabel = if ($cpuByte -eq 128) { '--' } else { "$cpuTemp$([char]0x00B0)C" }
-                        $gpuLabel = if ($gpu) { "$gpuLoad% $gpuTemp$([char]0x00B0)C" } else { '--' }
+                        $gpuLabel = if ($gpuLoad -eq 255) { '--' } else { "$gpuLoad%" }
+                        $gpuLabel += if ($gpuTemp -eq 128) { ' --' } else { " $gpuTemp$([char]0x00B0)C" }
                         Write-Status "BAT $batteryLabel | CPU $cpuLoad% $cpuTempLabel | GPU $gpuLabel | RAM $($usedTenths / 10)/$totalGB GB | $mode | sample gap $gap ms"
                         $lastReport = $now
                     }
@@ -276,7 +292,7 @@ function Send-LiveMetrics($screen, $monitor) {
             $delay = [Math]::Ceiling($due - $clock.Elapsed.TotalMilliseconds)
             if ($delay -gt 0) { [Threading.Thread]::Sleep([int][Math]::Min(150.0, $delay)) }
         }
-    } finally { if ($nvidia) { $nvidia.Dispose() } }
+    } finally { $engines.Dispose(); if ($nvidia) { $nvidia.Dispose() } }
 }
 
 function ConvertTo-FirmwareTemperature([string]$reading) {

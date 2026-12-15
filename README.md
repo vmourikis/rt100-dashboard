@@ -32,7 +32,7 @@ This project was tested with **RT100 device ID 1379**, **V108 keyboard firmware*
 > The first install replaces the software on the detachable display. A failed transfer can leave the display unusable. The updater targets the display and preserves its bootloader. It does not update the main keyboard firmware. Stop if your hardware or firmware versions differ.
 
 - Use a Windows PC with **Windows PowerShell**, administrator access, and a USB data cable.
-- An NVIDIA GPU and driver provide the GPU readings. CPU temperature needs additional sensor software.
+- GPU usage comes from Windows GPU Engine counters. Temperature comes from NVIDIA device 0 via NVML or nvidia-smi. CPU temperature needs additional sensor software.
 - For wireless use, pair the 2.4 GHz receiver first. The tested receiver has USB ID `3151:4011`. Installation requires wired USB.
 
 ## 2. Set up Windows
@@ -166,6 +166,10 @@ The dashboard refreshes every five seconds. After two minutes without keyboard o
 
 The leaf travels with the sensor readings. The screen skips drawing unchanged cells and allows 24 seconds before showing stale metrics as dashes. Wireless recovery and battery checks continue in both modes. Actual power savings depend on the hardware.
 
+## GPU usage
+
+The dashboard sums process activity per GPU engine and shows the busiest engine, like Task Manager. It samples roughly one second before each refresh. Different refresh times can produce different numbers. On multi-GPU PCs, the busiest engine can belong to a different GPU than the NVIDIA temperature sensor.
+
 ## Battery and charging
 
 | Display | Meaning |
@@ -184,7 +188,8 @@ Wired V108 can keep reporting external power even when full. A cached receiver p
 | Original clock or GIF still visible | The Windows feed needs the matching [display firmware](#3-install-the-display-firmware). |
 | No display interface found | For installation, check the USB data cable and switch **OFF**. For wireless use, check pairing and switch **ON**. Close the Epomaker utility. |
 | CPU temperature shows dashes | Check PawnIO, the library path in [step 2](#2-set-up-windows), and administrator access. |
-| GPU readings are missing | Run `nvidia-smi` and check that the NVIDIA driver recognises the GPU. |
+| GPU usage is missing | Check Windows GPU Engine performance counters. Missing usage displays as dashes. |
+| GPU temperature is missing | Run `nvidia-smi` and check that the NVIDIA driver recognises the GPU. |
 | All PC readings show dashes but BAT is visible | BAT can retain its last value. Check the log below. If you started manually, stop and start the feed again. |
 | Dashboard already running | Use a single feed. Check Task Scheduler before starting another copy. |
 | PowerShell blocks a downloaded script | Check that the download came from the repository you trust. After reviewing the script, open its **Properties** in File Explorer and choose **Unblock** if available. |
